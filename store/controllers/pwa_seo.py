@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.db import connection
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.template.loader import render_to_string
 from django.utils.encoding import iri_to_uri
 from django.views.decorators.http import require_POST
 
@@ -114,12 +115,19 @@ def pwa_manifest(request):
     return JsonResponse(manifest_data, content_type='application/manifest+json')
 
 
+def _get_canonical_base_url():
+    """إرجاع النطاق الرسمي الثابت للمتجر لمنع تسميم الكاش عبر ترويسة Host"""
+    configured = str(getattr(django_settings, 'SITE_BASE_URL', '') or '').strip().rstrip('/')
+    if configured.startswith(('http://', 'https://')):
+        return configured
+    return 'https://brandveloura.com'
+
+
 def service_worker(request):
     """
     ملف sw.js لإدارة الكاش، التصفح أوفلاين، وإظهار إشعارات الشريط العلوي لهواتف العملاء
-    تماماً مثل التطبيقات الأصلية (صوت + اهتزاز + شارة عداد الأيقونة + بانر علوي داخل التطبيق المفتوح).
+    تماماً مثل التطبيقات الأصلية — بدون أي تسريب لمسار لوحة الإدارة السري ومع تعقيم صارم لروابط الإشعارات.
     """
-    admin_prefix = "/" + (os.getenv('DJANGO_ADMIN_URL', 'admin').strip().strip('/') or 'admin')
     sw_code = """
     const CACHE_NAME = 'brand-veloura-pwa-v7';
     const OFFLINE_URL = '/offline/';
@@ -140,6 +148,18 @@ def service_worker(request):
         '/static/icons/apple-touch-icon.png',
         '/static/images/logo.jpg'
     ];
+
+    function sanitizeSwUrl(rawUrl) {
+        try {
+            const candidate = String(rawUrl || '/').trim();
+            if (!candidate || candidate.indexOf('\\\\') !== -1) return '/';
+            const parsed = new URL(candidate, self.location.origin);
+            if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.origin === self.location.origin) {
+                return parsed.pathname + parsed.search + parsed.hash;
+            }
+        } catch (err) {}
+        return '/';
+    }
 
     self.addEventListener('install', (event) => {
         event.waitUntil(
@@ -168,7 +188,6 @@ def service_worker(request):
     });
 
     const NO_CACHE_PREFIXES = [
-        '__ADMIN_PREFIX__',
         '/admin',
         '/api/',
         '/partials/',
@@ -240,6 +259,7 @@ def service_worker(request):
                 payload.body = event.data.text();
             }
         }
+        payload.url = sanitizeSwUrl(payload.url);
 
         const options = {
             body: payload.body,
@@ -252,7 +272,7 @@ def service_worker(request):
             timestamp: payload.timestamp || Date.now(),
             dir: 'rtl',
             lang: 'ar',
-            data: { url: payload.url || '/' },
+            data: { url: payload.url },
             actions: [
                 { action: 'open', title: 'عرض التفاصيل' },
                 { action: 'dismiss', title: 'إغلاق' }
@@ -281,7 +301,7 @@ def service_worker(request):
         event.waitUntil(Promise.allSettled(tasks));
     });
 
-    // النقر على الإشعار من الشريط العلوي للهاتف وتوجيه العميل للصفحة المطلوبة مباشرة
+    // النقر على الإشعار من الشريط العلوي للهاتف وتوجيه العميل للصفحة المطلوبة بعد تعقيم الرابط
     self.addEventListener('notificationclick', (event) => {
         event.notification.close();
         if (self.navigator && typeof self.navigator.clearAppBadge === 'function') {
@@ -290,7 +310,8 @@ def service_worker(request):
         if (event.action === 'dismiss') {
             return;
         }
-        const targetUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : '/';
+        const rawUrl = (event.notification.data && event.notification.data.url) ? event.notification.data.url : '/';
+        const targetUrl = sanitizeSwUrl(rawUrl);
         event.waitUntil(
             clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
                 for (let i = 0; i < windowClients.length; i++) {
@@ -307,7 +328,6 @@ def service_worker(request):
         );
     });
     """
-    sw_code = sw_code.replace('__ADMIN_PREFIX__', admin_prefix)
     response = HttpResponse(sw_code, content_type='application/javascript')
     response['Cache-Control'] = 'no-cache, max-age=0, must-revalidate'
     return response
@@ -374,30 +394,34 @@ def push_subscribe(request):
 
 
 def robots_txt(request):
-    """ملف robots.txt الموجه لمحركات البحث وعناكب الذكاء الاصطناعي مع دعم كاش المتصفح"""
-    base_url = request.build_absolute_uri('/')[:-1]
+    """ملف robots.txt المتوافق مع RFC 9309 (تطبيق قواعد Disallow على كل زاحف مسمى وعام)"""
+    base_url = _get_canonical_base_url()
+    shared_rules = "\n".join([
+        "Allow: /",
+        "Disallow: /admin/",
+        "Disallow: /cart/",
+        "Disallow: /checkout/",
+        "Disallow: /account/",
+        "Disallow: /login/",
+        "Disallow: /register/",
+        "Disallow: /order-success/",
+        "Disallow: /order/",
+        "Disallow: /gift-slip/",
+        "Disallow: /api/",
+        "Disallow: /notifications/",
+        "Disallow: /partials/",
+    ])
     content = f"""User-agent: *
-Allow: /
-Disallow: /admin/
-Disallow: /cart/
-Disallow: /checkout/
-Disallow: /account/
-Disallow: /login/
-Disallow: /register/
+{shared_rules}
 
-# AI Crawlers & Search Engines (Allow indexing product catalog)
+# AI Crawlers & Search Engines (RFC 9309: explicitly repeat Disallow rules per group)
 User-agent: Googlebot
-Allow: /
 User-agent: Bingbot
-Allow: /
 User-agent: GPTBot
-Allow: /
 User-agent: ClaudeBot
-Allow: /
 User-agent: PerplexityBot
-Allow: /
 User-agent: Applebot
-Allow: /
+{shared_rules}
 
 Sitemap: {base_url}/sitemap.xml
 """
@@ -407,12 +431,8 @@ Sitemap: {base_url}/sitemap.xml
 
 
 def sitemap_xml(request):
-    """توليد خريطة الموقع XML الديناميكية مع كاش Redis فائق السرعة واستعلامات خفيفة جداً"""
-    raw_base = request.build_absolute_uri('/')[:-1]
-    if not django_settings.DEBUG and raw_base.startswith('http://'):
-        base_url = raw_base.replace('http://', 'https://', 1)
-    else:
-        base_url = raw_base
+    """توليد خريطة الموقع XML الديناميكية على النطاق الرسمي الثابت SITE_BASE_URL لمنع تسميم الكاش"""
+    base_url = _get_canonical_base_url()
 
     def _build_sitemap_xml():
         urls = [
@@ -480,7 +500,7 @@ def sitemap_xml(request):
 def llms_txt(request):
     """ملف llms.txt المعياري لتسهيل فهم محركات الذكاء الاصطناعي (GEO / AI Overviews) لكتالوج المتجر"""
     settings = StoreSettings.get_settings()
-    base_url = request.build_absolute_uri('/')[:-1]
+    base_url = _get_canonical_base_url()
 
     content = f"""# {settings.store_name} — Luxury Store Knowledge File (llms.txt)
 
@@ -549,8 +569,19 @@ def custom_404_view(request, exception=None):
 
 
 def custom_500_view(request):
-    """صفحة خطأ 500 مخصصة بهوية المتجر الفاخرة"""
-    return render(request, '500.html', status=500)
+    """صفحة خطأ 500 مستقلة تماماً بدون context_processors (صفر استعلامات DB أو Redis)"""
+    try:
+        html = render_to_string('500.html')
+    except Exception:
+        html = (
+            '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8">'
+            '<meta name="robots" content="noindex, nofollow">'
+            '<title>500 | Brand Veloura</title></head>'
+            '<body><main><h1>عذراً، حدث خطأ مؤقت بالخادم (500)</h1>'
+            '<p>يرجى إعادة المحاولة بعد لحظات أو العودة إلى <a href="/">الصفحة الرئيسية</a>.</p>'
+            '</main></body></html>'
+        )
+    return HttpResponse(html, content_type='text/html; charset=utf-8', status=500)
 
 
 def custom_403_view(request, exception=None):

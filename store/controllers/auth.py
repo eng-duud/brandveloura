@@ -2,10 +2,12 @@ import hashlib
 import os
 import secrets
 import sys
+import time
 from decimal import Decimal
 from urllib.parse import quote, urlencode
 import requests
 
+from django.conf import settings as django_settings
 from django.contrib import messages
 from django.contrib.auth import (
     authenticate,
@@ -23,7 +25,14 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from ..models import Notification, Order, ShippingZone, StoreSettings, UserProfile
+from ..models import (
+    Notification,
+    Order,
+    ShippingZone,
+    StoreSettings,
+    UserProfile,
+    WebPushSubscription,
+)
 from ..cache_service import cache_delete, cache_get, cache_get_or_set_safe
 from ..push_notifications import link_endpoint_to_user
 from .cart import (
@@ -33,12 +42,26 @@ from .cart import (
 )
 from .helpers import (
     _bump_rate_limit,
+    _canonical_login_identifier,
     _find_profile_by_phone,
     _get_client_ip,
     _get_safe_redirect,
     _normalize_phone,
     _yer_to_sar,
 )
+
+
+def _apply_session_expiry_for_user(request, user, remember_me=True):
+    """تطبيق مهلة الجلسة المناسبة: مهلة قصيرة آمنة للمشرفين، وجلسة ممتدة للعملاء العاديين"""
+    if user.is_staff or user.is_superuser:
+        idle_timeout = int(getattr(django_settings, 'ADMIN_SESSION_IDLE_TIMEOUT', 30 * 60))
+        now = int(time.time())
+        request.session['_staff_session_started_at'] = now
+        request.session['_staff_session_last_activity'] = now
+        request.session.set_expiry(idle_timeout)
+    else:
+        expiry_seconds = 60 * 60 * 24 * 365 if remember_me else 60 * 60 * 24 * 90
+        request.session.set_expiry(expiry_seconds)
 
 
 def _sync_session_push_to_user(request, user):
@@ -63,10 +86,11 @@ def login_view(request):
         next_url = request.POST.get('next', '')
 
         ip_throttle_key = f"bv_login_fails_ip_{client_ip}"
-        ident_hash = hashlib.sha256(identifier.lower().encode('utf-8')).hexdigest()[:16] if identifier else 'empty'
+        canonical_ident = _canonical_login_identifier(identifier)
+        ident_hash = hashlib.sha256(canonical_ident.encode('utf-8')).hexdigest()[:16] if canonical_ident else 'empty'
         acct_throttle_key = f"bv_login_fails_acct_{ident_hash}"
 
-        if (cache_get(ip_throttle_key, 0) or 0) >= 10 or (identifier and (cache_get(acct_throttle_key, 0) or 0) >= 8):
+        if (cache_get(ip_throttle_key, 0) or 0) >= 10 or (canonical_ident and (cache_get(acct_throttle_key, 0) or 0) >= 8):
             messages.error(request, 'تم تجاوز الحد الأقصى لمحاولات تسجيل الدخول. يرجى الانتظار 10 دقائق والمحاولة مجدداً.')
             return render(request, 'store/auth/login.html', {'identifier': identifier, 'next_url': next_url})
 
@@ -88,15 +112,20 @@ def login_view(request):
                 if matched_profile:
                     username = matched_profile.user.username
 
+        resolved_user_key = f"bv_login_fails_user_{hashlib.sha256(username.lower().encode('utf-8')).hexdigest()[:16]}"
+        if (cache_get(resolved_user_key, 0) or 0) >= 8:
+            messages.error(request, 'تم تجاوز الحد الأقصى لمحاولات تسجيل الدخول. يرجى الانتظار 10 دقائق والمحاولة مجدداً.')
+            return render(request, 'store/auth/login.html', {'identifier': identifier, 'next_url': next_url})
+
         user = authenticate(request, username=username, password=password)
         if user is not None:
             if user.is_active:
                 cache_delete(ip_throttle_key)
                 cache_delete(acct_throttle_key)
+                cache_delete(resolved_user_key)
                 auth_login(request, user)
 
-                expiry_seconds = 60 * 60 * 24 * 365 if remember_me else 60 * 60 * 24 * 90
-                request.session.set_expiry(expiry_seconds)
+                _apply_session_expiry_for_user(request, user, remember_me=bool(remember_me))
 
                 merge_and_restore_user_cart(request, user)
                 _sync_session_push_to_user(request, user)
@@ -108,8 +137,10 @@ def login_view(request):
                 messages.error(request, 'هذا الحساب معطل حالياً. يرجى التواصل مع إدارة المتجر.')
         else:
             _bump_rate_limit(ip_throttle_key, timeout=600)
-            if identifier:
+            if canonical_ident:
                 _bump_rate_limit(acct_throttle_key, timeout=600)
+            if username:
+                _bump_rate_limit(resolved_user_key, timeout=600)
             messages.error(request, 'بيانات الدخول غير صحيحة. يرجى التحقق من رقم الهاتف أو البريد الإلكتروني والرمز السري.')
 
     return render(request, 'store/auth/login.html', {'next_url': next_url})
@@ -208,7 +239,7 @@ def register_view(request):
 
 
 def logout_view(request):
-    """تسجيل الخروج الآمن مع منع هجمات تسجيل الخروج القسري من مواقع خارجية (Cross-Site GET Logout)"""
+    """تسجيل الخروج الآمن مع فك ارتباط إشعارات Web Push ومنع Cross-Site GET Logout"""
     if request.method != 'POST':
         sec_site = (request.headers.get('Sec-Fetch-Site') or '').lower()
         referer = request.META.get('HTTP_REFERER', '')
@@ -216,6 +247,19 @@ def logout_view(request):
             return redirect('store:home')
         if referer and not url_has_allowed_host_and_scheme(url=referer, allowed_hosts={request.get_host()}):
             return redirect('store:home')
+
+    # فك ارتباط اشتراك الإشعارات بالعميل عند تسجيل الخروج لمنع تسرب الإشعارات على الأجهزة المشتركة
+    if request.user.is_authenticated:
+        session_ep = (request.session.get('push_endpoint') or '').strip()
+        try:
+            if session_ep:
+                WebPushSubscription.objects.filter(endpoint=session_ep, user=request.user).update(user=None)
+            else:
+                WebPushSubscription.objects.filter(user=request.user).update(user=None)
+        except Exception:
+            pass
+    request.session.pop('push_endpoint', None)
+
     auth_logout(request)
     messages.success(request, 'تم تسجيل الخروج بنجاح.')
     return redirect('store:home')
@@ -380,6 +424,10 @@ def google_auth_callback(request):
         return redirect('store:login')
 
     user = User.objects.filter(email__iexact=user_email).first()
+    if user and not user.is_active:
+        messages.error(request, 'هذا الحساب معطل حالياً. يرجى التواصل مع إدارة المتجر.')
+        return redirect('store:login')
+
     if not user:
         clean_prefix = ''.join(c for c in user_email.split('@')[0] if c.isalnum() or c in '_-') or 'google_user'
         final_username = clean_prefix
@@ -396,12 +444,6 @@ def google_auth_callback(request):
         )
         user.set_unusable_password()
         user.save()
-    else:
-        profile_existing = UserProfile.objects.filter(user=user).first()
-        was_google_verified = bool(profile_existing and profile_existing.avatar_url and 'googleusercontent.com' in profile_existing.avatar_url)
-        if not user.is_staff and not user.is_superuser and not was_google_verified and user.has_usable_password():
-            user.set_unusable_password()
-            user.save(update_fields=['password'])
 
     Order.objects.filter(user__isnull=True, customer_email__iexact=user_email).update(user=user)
 
@@ -411,7 +453,7 @@ def google_auth_callback(request):
         profile.save(update_fields=['avatar_url'])
 
     auth_login(request, user)
-    request.session.set_expiry(60 * 60 * 24 * 365)
+    _apply_session_expiry_for_user(request, user, remember_me=True)
     merge_and_restore_user_cart(request, user)
     _sync_session_push_to_user(request, user)
 

@@ -1,14 +1,21 @@
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from django.contrib import messages
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from ..models import GiftBundle, Product, StoreSettings
 from ..cache_service import cache_get_or_set_safe, make_gift_builder_catalog_key
 from .cart import refresh_cart_reservation, sync_cart_to_profile
-from .helpers import _parse_int_id, _yer_to_sar
+from .helpers import (
+    _get_wrapping_fee,
+    _parse_int_id,
+    _resolve_product_unit_price,
+    _yer_to_sar,
+)
 
 
 def gift_bundle_detail_view(request, slug):
@@ -20,12 +27,12 @@ def gift_bundle_detail_view(request, slug):
     )
     settings = StoreSettings.get_settings()
     yer_per_sar = settings.yer_per_sar or Decimal('530.00')
-    wrapping_fee = settings.gift_wrapping_fee_yer or Decimal('2500.00')
+    wrapping_fee = _get_wrapping_fee(settings)
 
     items_total_yer = Decimal('0.00')
     for item in bundle.items.all():
         p = item.product
-        p_price = p.price_master_yer if item.grade == 'master' and p.price_master_yer else (p.price_original_yer or p.price_yer)
+        p_price = _resolve_product_unit_price(p, item.grade)
         items_total_yer += (p_price * item.quantity)
     if bundle.includes_luxury_packaging:
         items_total_yer += wrapping_fee
@@ -39,9 +46,19 @@ def gift_bundle_detail_view(request, slug):
     return render(request, 'store/gift_bundle_detail.html', context)
 
 
+@require_POST
 def gift_bundle_order_direct(request, slug):
-    """شراء باقة الإهداء الجاهزة مباشرة وتوجيه العميل لصفحة إتمام الطلب"""
-    bundle = get_object_or_404(GiftBundle, slug=slug, is_active=True)
+    """شراء باقة الإهداء الجاهزة مباشرة عبر POST مع فحص المخزون وتوجيه العميل لصفحة إتمام الطلب"""
+    bundle = get_object_or_404(
+        GiftBundle.objects.prefetch_related('items__product'),
+        slug=slug,
+        is_active=True,
+    )
+    b_items = list(bundle.items.all())
+    if any((not bi.product or not bi.product.is_active or bi.product.stock_quantity < bi.quantity) for bi in b_items):
+        messages.error(request, f'عذراً، أحد منتجات الباقة ({bundle.title_ar}) غير متوفر بالكمية المطلوبة حالياً.')
+        return redirect('store:gift_bundle_detail', slug=bundle.slug)
+
     cart = request.session.get('cart', {})
 
     b_key = f"bundle_{bundle.id}"
@@ -54,7 +71,7 @@ def gift_bundle_order_direct(request, slug):
         'price_yer': float(bundle.price_yer),
         'image_url': bundle.primary_image_url,
         'quantity': 1,
-        'variant_info': f"باقة جاهزة ({bundle.items.count()} عناصر)",
+        'variant_info': f"باقة جاهزة ({len(b_items)} عناصر)",
         'grade': '',
     }
     request.session['cart'] = cart
@@ -62,12 +79,20 @@ def gift_bundle_order_direct(request, slug):
     sync_cart_to_profile(request)
     refresh_cart_reservation(request)
 
-    recipient_name = request.POST.get('recipient_name', '').strip() if request.method == 'POST' else ''
-    recipient_phone = request.POST.get('recipient_phone', '').strip() if request.method == 'POST' else ''
-    gift_card_sender = request.POST.get('gift_card_sender', '').strip() if request.method == 'POST' else ''
+    recipient_name = request.POST.get('recipient_name', '').strip()
+    recipient_phone = request.POST.get('recipient_phone', '').strip()
+    gift_card_sender = request.POST.get('gift_card_sender', '').strip()
     gift_card_recipient = request.POST.get('gift_card_recipient', '').strip() or recipient_name
-    gift_card_message = request.POST.get('gift_card_message', '').strip() if request.method == 'POST' else ''
-    preferred_date = request.POST.get('preferred_delivery_date', '').strip() if request.method == 'POST' else None
+    gift_card_message = request.POST.get('gift_card_message', '').strip()
+    preferred_date = request.POST.get('preferred_delivery_date', '').strip() or None
+    if preferred_date:
+        try:
+            parsed_d = datetime.strptime(preferred_date, '%Y-%m-%d').date()
+            today = timezone.localdate()
+            if parsed_d < today:
+                preferred_date = (today + timedelta(days=1)).isoformat()
+        except (ValueError, TypeError):
+            preferred_date = None
 
     request.session['gift_data'] = {
         'is_gift': True,
@@ -77,7 +102,7 @@ def gift_bundle_order_direct(request, slug):
         'gift_card_recipient': gift_card_recipient,
         'gift_card_message': gift_card_message,
         'is_luxury_gift_wrapping': bundle.includes_luxury_packaging,
-        'preferred_delivery_date': preferred_date or None,
+        'preferred_delivery_date': preferred_date,
         'hide_invoice_prices': True,
     }
     request.session.modified = True
@@ -89,7 +114,7 @@ def gift_builder_view(request):
     """صانع الهدية الملكي: معالج 4 خطوات تفاعلي أنيق مع شريط تقدم وخيارات التخصيص الكاملة"""
     settings = StoreSettings.get_settings()
     yer_per_sar = settings.yer_per_sar or Decimal('530.00')
-    wrapping_fee = settings.gift_wrapping_fee_yer or Decimal('2500.00')
+    wrapping_fee = _get_wrapping_fee(settings)
 
     if request.method == 'POST':
         post_bundle_id = _parse_int_id(request.POST.get('bundle_id'))
@@ -116,8 +141,9 @@ def gift_builder_view(request):
         if preferred_delivery_date:
             try:
                 parsed_d = datetime.strptime(preferred_delivery_date, '%Y-%m-%d').date()
-                if parsed_d < date.today():
-                    preferred_delivery_date = (date.today() + timedelta(days=1)).isoformat()
+                today = timezone.localdate()
+                if parsed_d < today:
+                    preferred_delivery_date = (today + timedelta(days=1)).isoformat()
             except (ValueError, TypeError):
                 preferred_delivery_date = None
 
@@ -192,9 +218,10 @@ def gift_builder_view(request):
                     messages.error(request, f'عذراً، العطر ({perfume_obj.name_ar}) نفد من المخزون حالياً.')
                     return redirect('store:gift_builder')
                 p_grade = request.POST.get(f'grade_{pid_int}') or perfume_grade_default
-                p_price = float(perfume_obj.price_master_yer if p_grade == 'master' and perfume_obj.price_master_yer else (perfume_obj.price_original_yer or perfume_obj.price_yer))
-                grade_name = 'ماستر' if p_grade == 'master' else 'أصلي'
-                p_key = f"{perfume_obj.id}_{p_grade}_gift"
+                effective_grade = p_grade if perfume_obj.has_grades else ''
+                p_price = float(_resolve_product_unit_price(perfume_obj, effective_grade))
+                grade_name = ('ماستر' if effective_grade == 'master' else 'أصلي') if perfume_obj.has_grades else 'قياسي'
+                p_key = f"{perfume_obj.id}_{effective_grade or 'std'}_gift"
                 cart[p_key] = {
                     'product_id': perfume_obj.id,
                     'name': perfume_obj.name_ar,
@@ -203,7 +230,7 @@ def gift_builder_view(request):
                     'image_url': perfume_obj.primary_image_url,
                     'quantity': 1,
                     'variant_info': f"باقة إهداء ({grade_name})",
-                    'grade': p_grade,
+                    'grade': effective_grade,
                 }
 
             parsed_acc_ids = [aid_int for aid in accessory_ids for aid_int in [_parse_int_id(aid)] if aid_int]
@@ -362,7 +389,7 @@ def gift_calculate_live(request):
     """حساب أسعار صندوق الهدية وتحديث المعاينة المباشرة عبر HTMX مع دعم العناصر المتعددة"""
     settings = StoreSettings.get_settings()
     yer_per_sar = settings.yer_per_sar or Decimal('530.00')
-    wrapping_fee = settings.gift_wrapping_fee_yer or Decimal('2500.00')
+    wrapping_fee = _get_wrapping_fee(settings)
 
     perfume_ids = request.POST.getlist('perfume_id')
     if not perfume_ids and request.POST.get('perfume_id'):
@@ -381,6 +408,7 @@ def gift_calculate_live(request):
 
     total_yer = Decimal('0.00')
     items_breakdown = []
+    bundle_includes_free_wrapping = False
 
     if bundle_id:
         parsed_bundle_id = _parse_int_id(bundle_id)
@@ -388,6 +416,8 @@ def gift_calculate_live(request):
         if not bundle_obj and parsed_bundle_id:
             bundle_obj = Product.objects.filter(id=parsed_bundle_id, is_active=True).first()
         if bundle_obj:
+            if isinstance(bundle_obj, GiftBundle) and bundle_obj.includes_luxury_packaging:
+                bundle_includes_free_wrapping = True
             b_title = getattr(bundle_obj, 'title_ar', getattr(bundle_obj, 'name_ar', 'باقة جاهزة'))
             total_yer += bundle_obj.price_yer
             items_breakdown.append({
@@ -421,9 +451,10 @@ def gift_calculate_live(request):
             p_obj = prod_map.get(pid_int)
             if p_obj:
                 p_grade = request.POST.get(f'grade_{pid_int}') or perfume_grade_default
-                p_price = p_obj.price_master_yer if p_grade == 'master' and p_obj.price_master_yer else (p_obj.price_original_yer or p_obj.price_yer)
+                effective_grade = p_grade if p_obj.has_grades else ''
+                p_price = _resolve_product_unit_price(p_obj, effective_grade)
                 total_yer += p_price
-                grade_name = 'ماستر' if p_grade == 'master' else 'أصلي'
+                grade_name = ('ماستر' if effective_grade == 'master' else 'أصلي') if p_obj.has_grades else 'قياسي'
                 items_breakdown.append({
                     'title': p_obj.name_ar,
                     'type': f"عطر ({grade_name})",
@@ -441,11 +472,12 @@ def gift_calculate_live(request):
                 })
 
     if is_wrapping:
-        total_yer += wrapping_fee
+        effective_wrapping_fee = Decimal('0.00') if bundle_includes_free_wrapping else wrapping_fee
+        total_yer += effective_wrapping_fee
         items_breakdown.append({
-            'title': 'تغليف هدايا وبطاقة',
+            'title': 'تغليف هدايا وبطاقة (مشمول مجاناً)' if bundle_includes_free_wrapping else 'تغليف هدايا وبطاقة',
             'type': 'خدمة التغليف',
-            'price_yer': wrapping_fee,
+            'price_yer': effective_wrapping_fee,
         })
 
     total_sar = _yer_to_sar(total_yer, yer_per_sar)

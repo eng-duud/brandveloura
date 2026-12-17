@@ -64,33 +64,87 @@ def get_service_metrics():
 
 
 def reset_service_metrics():
-    """Reset in-process service counters (for benchmarks and unit tests)."""
+    """Reset in-process service counters and circuit breakers (for benchmarks and unit tests)."""
     with _SERVICE_LOCK:
         for k in _SERVICE_STATS:
             _SERVICE_STATS[k] = 0
+    try:
+        from .cache_backend import reset_circuit_breakers
+        reset_circuit_breakers()
+    except Exception:
+        pass
 
 
 def _get_backend(alias=DEFAULT_ALIAS):
     return caches[alias]
 
 
-def cache_get(key, default=None, alias=DEFAULT_ALIAS):
+def _backend_circuit_open(backend):
+    checker = getattr(backend, 'is_circuit_open', None)
+    if callable(checker):
+        try:
+            return bool(checker())
+        except Exception:
+            return False
+    return False
+
+
+def _backend_op_failed(backend):
+    return bool(getattr(backend, 'last_op_failed', False))
+
+
+def _cache_get_with_status(key, default=None, alias=DEFAULT_ALIAS):
+    backend = _get_backend(alias)
+    if _backend_circuit_open(backend):
+        return default, True
     try:
-        val = _get_backend(alias).get(key, default=_MISS_SENTINEL)
+        val = backend.get(key, default=_MISS_SENTINEL)
+        if _backend_op_failed(backend):
+            _stat_inc('errors')
+            return default, True
         if val is _MISS_SENTINEL:
             _stat_inc('misses')
-            return default
+            return default, False
         _stat_inc('hits')
-        return val
+        return val, False
     except Exception as exc:
         _stat_inc('errors')
         logger.warning("[CACHE_ERR] op=get key=%s exc=%s", key, type(exc).__name__)
-        return default
+        return default, True
+
+
+def _cache_add_with_status(key, value, timeout=300, alias=DEFAULT_ALIAS):
+    backend = _get_backend(alias)
+    if _backend_circuit_open(backend):
+        return False, True
+    try:
+        added = bool(backend.add(key, value, timeout=timeout))
+        if _backend_op_failed(backend):
+            _stat_inc('errors')
+            return False, True
+        if added:
+            _stat_inc('sets')
+        return added, False
+    except Exception as exc:
+        _stat_inc('errors')
+        logger.warning("[CACHE_ERR] op=add key=%s exc=%s", key, type(exc).__name__)
+        return False, True
+
+
+def cache_get(key, default=None, alias=DEFAULT_ALIAS):
+    val, _ = _cache_get_with_status(key, default=default, alias=alias)
+    return val
 
 
 def cache_set(key, value, timeout=300, alias=DEFAULT_ALIAS):
+    backend = _get_backend(alias)
+    if _backend_circuit_open(backend):
+        return False
     try:
-        _get_backend(alias).set(key, value, timeout=timeout)
+        backend.set(key, value, timeout=timeout)
+        if _backend_op_failed(backend):
+            _stat_inc('errors')
+            return False
         _stat_inc('sets')
         return True
     except Exception as exc:
@@ -100,15 +154,8 @@ def cache_set(key, value, timeout=300, alias=DEFAULT_ALIAS):
 
 
 def cache_add(key, value, timeout=300, alias=DEFAULT_ALIAS):
-    try:
-        added = bool(_get_backend(alias).add(key, value, timeout=timeout))
-        if added:
-            _stat_inc('sets')
-        return added
-    except Exception as exc:
-        _stat_inc('errors')
-        logger.warning("[CACHE_ERR] op=add key=%s exc=%s", key, type(exc).__name__)
-        return False
+    added, _ = _cache_add_with_status(key, value, timeout=timeout, alias=alias)
+    return added
 
 
 def cache_delete(key, alias=DEFAULT_ALIAS):
@@ -152,30 +199,44 @@ def cache_get_or_set_safe(
     alias=DEFAULT_ALIAS,
     cache_none=False,
 ):
-    """Fetch from cache with single-flight lock protection and TTL jitter on rebuild."""
-    cached = cache_get(key, default=_MISS_SENTINEL, alias=alias)
+    """Fetch from cache with single-flight lock protection, TTL jitter, and zero retry-storm on Redis failure."""
+    backend = _get_backend(alias)
+    if _backend_circuit_open(backend):
+        return builder_fn()
+
+    cached, get_err = _cache_get_with_status(key, default=_MISS_SENTINEL, alias=alias)
     if cached is not _MISS_SENTINEL:
         return cached
+    if get_err:
+        # Cache error or open circuit: skip lock/retry/set immediately and fall back to DB once
+        return builder_fn()
 
     lock_key = f"{key}:_lock"
-    acquired = cache_add(lock_key, '1', timeout=lock_timeout, alias=alias)
+    acquired, add_err = _cache_add_with_status(lock_key, '1', timeout=lock_timeout, alias=alias)
+    if add_err:
+        # Lock call failed due to Redis outage (not contention): do NOT enter the 4x sleep/retry loop
+        return builder_fn()
 
+    cache_errored = False
     if not acquired:
         _stat_inc('stampede_waits')
         for _ in range(4):
             time.sleep(0.03)
-            retry_val = cache_get(key, default=_MISS_SENTINEL, alias=alias)
+            retry_val, retry_err = _cache_get_with_status(key, default=_MISS_SENTINEL, alias=alias)
+            if retry_err:
+                cache_errored = True
+                break
             if retry_val is not _MISS_SENTINEL:
                 return retry_val
 
     try:
         value = builder_fn()
-        if value is not None or cache_none:
+        if not cache_errored and (value is not None or cache_none):
             effective_ttl = _apply_jitter(timeout, jitter_ratio)
             cache_set(key, value, timeout=effective_ttl, alias=alias)
         return value
     finally:
-        if acquired:
+        if acquired and not cache_errored:
             cache_delete(lock_key, alias=alias)
 
 

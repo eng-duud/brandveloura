@@ -87,7 +87,7 @@
                             hx-target="#cart-container"
                             hx-swap="outerHTML"
                             hx-disabled-elt="this"
-                            hx-vals='{"item_key": "{{ item.key }}", "action": "decrease"}'
+                            hx-vals="{{ item.hx_vals_decrease }}"
                             class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg hover:bg-pink-50 text-slate-700 font-bold text-xs flex items-center justify-center cursor-pointer transition disabled:opacity-50"
                             aria-label="تقليل الكمية"
                         >-</button>
@@ -97,7 +97,7 @@
                             hx-target="#cart-container"
                             hx-swap="outerHTML"
                             hx-disabled-elt="this"
-                            hx-vals='{"item_key": "{{ item.key }}", "action": "increase"}'
+                            hx-vals="{{ item.hx_vals_increase }}"
                             class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg hover:bg-pink-50 text-slate-700 font-bold text-xs flex items-center justify-center cursor-pointer transition disabled:opacity-50"
                             aria-label="زيادة الكمية"
                         >+</button>
@@ -115,7 +115,7 @@
                         hx-target="#cart-container"
                         hx-swap="outerHTML"
                         hx-disabled-elt="this"
-                        hx-vals='{"item_key": "{{ item.key }}"}'
+                        hx-vals="{{ item.hx_vals_remove }}"
                         class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-50"
                         title="حذف من السلة"
                         aria-label="حذف العنصر"

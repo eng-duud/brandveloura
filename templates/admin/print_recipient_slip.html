@@ -285,9 +285,23 @@
             </tbody>
         </table>
 
+        {% if is_prepaid_confirmed %}
         <div style="background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 10px 14px; margin-bottom: 20px; font-size: 11px; color: #065f46; font-weight: bold;">
-            ✓ تنبيه لمندوب التوصيل: هذه شحنة إهداء خاصة مسددة القيمة مسبقاً بالكامل، لا يتم تحصيل أي مبالغ مالية من المستلم نهائياً.
+            ✓ تنبيه لمندوب التوصيل: تم التحقق من سداد قيمة هذه الشحنة مسبقاً بالكامل، لا يتم تحصيل أي مبالغ مالية من المستلم نهائياً.
         </div>
+        {% elif order.status == 'cancelled' %}
+        <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 14px; margin-bottom: 20px; font-size: 11px; color: #991b1b; font-weight: bold;">
+            ⛔ تنبيه هام لمندوب التوصيل: هذا الطلب ملغي — يُمنع تسليم هذه الشحنة نهائياً.
+        </div>
+        {% elif is_cod_order %}
+        <div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 10px 14px; margin-bottom: 20px; font-size: 11px; color: #92400e; font-weight: bold;">
+            ⚠️ تنبيه هام لمندوب التوصيل (الدفع عند الاستلام - COD): هذه الشحنة غير مسددة مسبقاً — يجب مراجعة الفاتورة الرسمية مع الإدارة وتحصيل المبلغ المستحق قبل التسليم.
+        </div>
+        {% else %}
+        <div style="background: #fff7ed; border: 1px solid #fdba74; border-radius: 8px; padding: 10px 14px; margin-bottom: 20px; font-size: 11px; color: #9a3412; font-weight: bold;">
+            ⚠️ تنبيه لمندوب التوصيل: حالة الدفع ({{ order.get_status_display }}) — لم يتم تأكيد سداد التحويل بعد؛ يُرجى عدم التسليم إلا بعد تأكيد الإدارة.
+        </div>
+        {% endif %}
 
         <div class="footer">
             <div>تاريخ الطباعة: {% now "Y/m/d - H:i" %}</div>

@@ -1,6 +1,6 @@
 # Admin Panel Verification & Action Audit — Brand Veloura
 
-**Admin URL Prefix:** `/cpanel-0x110/` (`django-unfold` customized via `templates/admin/base_site.html` & `templates/admin/index.html`)  
+**Admin URL Prefix:** `/<SECRET_ADMIN_URL>/` (`django-unfold` customized via `templates/admin/base_site.html` & `templates/admin/index.html`)  
 **Total Registered Models:** 13 (`User`, `Category`, `Brand`, `Product`, `GiftBundle`, `Order`, `StoreSettings`, `PaymentAccount`, `ShippingZone`, `HeroBanner`, `Notification`, `UserProfile`, `WebPushSubscription`; `Group` intentionally unregistered).
 
 ---
@@ -18,8 +18,8 @@
    - **Verified:** `test_admin_confirmed_revenue_excludes_pending_and_cancelled_orders` confirms pending and cancelled totals are excluded accurately.
 
 3. **Slow Admin Product Changelist Date Truncation (`store/admin.py` `ProductAdmin`)**
-   - **Defect Found:** `date_hierarchy = 'created_at'` on `ProductAdmin` executed `SELECT MIN(...), MAX(...)` plus `DISTINCT django_datetime_trunc('day', ...)` on every `/cpanel-0x110/store/product/` load (measured `7.0 ms` slowest single SQL locally and `491.99 ms` P95 page latency).
-   - **Fix Implemented:** Removed `date_hierarchy` from `ProductAdmin` (retaining it on `OrderAdmin` where daily order drill-down is operationally needed), cutting `/cpanel-0x110/store/product/` avg latency by **68.2%** (`168.29 ms` -> `53.59 ms`) and P95 by **85.6%** (`491.99 ms` -> `71.04 ms`).
+   - **Defect Found:** `date_hierarchy = 'created_at'` on `ProductAdmin` executed `SELECT MIN(...), MAX(...)` plus `DISTINCT django_datetime_trunc('day', ...)` on every `/<SECRET_ADMIN_URL>/store/product/` load (measured `7.0 ms` slowest single SQL locally and `491.99 ms` P95 page latency).
+   - **Fix Implemented:** Removed `date_hierarchy` from `ProductAdmin` (retaining it on `OrderAdmin` where daily order drill-down is operationally needed), cutting `/<SECRET_ADMIN_URL>/store/product/` avg latency by **68.2%** (`168.29 ms` -> `53.59 ms`) and P95 by **85.6%** (`491.99 ms` -> `71.04 ms`).
 
 4. **Missing Admin Audit Logging (`store/admin.py` & `store/views.py`)**
    - **Fix Implemented:** Added structured `[ADMIN_AUDIT]` logger (`store.admin_audit`) for privilege edits (`SimplifiedUserAdmin`), exchange rate/settings saves (`StoreSettingsAdmin`), order status edits/bulk actions (`OrderAdmin`), product bulk status/stock/duplicate/push actions (`ProductAdmin`), and official print views (`admin_print_gift_card`, `admin_print_recipient_slip`, `admin_print_invoice`).

@@ -2,7 +2,8 @@ import uuid
 import os
 import re
 from decimal import Decimal
-from django.db import models
+from urllib.parse import urlparse
+from django.db import models, transaction
 from django.db.models import Case, When, F, Value
 from django.conf import settings
 from django.urls import reverse, NoReverseMatch
@@ -11,14 +12,22 @@ from django.core.exceptions import ValidationError
 
 
 def _is_safe_navigation_url(url_str):
-    """التحقق من سلامة الروابط المخصصة ومنع مخططات javascript: أو data: الضارة"""
+    """التحقق الصارم من سلامة الروابط المخصصة ومنع مخططات javascript: أو data: أو الرموز الضارة"""
     if not url_str:
         return True
     cleaned = str(url_str).strip()
+    if not cleaned:
+        return True
+    # منع محارف التحكم أو الأسطر الجديدة أو الشرطات المائلة العكسية التي قد تخدع المتصفح
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned) or '\\' in cleaned:
+        return False
     lower = cleaned.lower()
     if lower.startswith('/'):
         return not lower.startswith('//')
-    return lower.startswith('http://') or lower.startswith('https://')
+    if lower.startswith('http://') or lower.startswith('https://'):
+        parsed = urlparse(cleaned)
+        return parsed.scheme in ('http', 'https') and bool(parsed.netloc)
+    return False
 
 
 def sanitize_image_url(url, fallback=''):
@@ -376,6 +385,8 @@ class HeroBanner(models.Model):
         super().clean()
         if self.custom_url and not _is_safe_navigation_url(self.custom_url):
             raise ValidationError({'custom_url': 'الرابط يجب أن يبدأ بـ / أو https:// أو http:// فقط.'})
+        if self.button_link and not _is_safe_navigation_url(self.button_link):
+            raise ValidationError({'button_link': 'رابط الزر غير آمن. يجب أن يبدأ بـ / أو https:// أو http:// فقط.'})
 
     def save(self, *args, **kwargs):
         # توليد رابط الزر تلقائياً وبدقة لمنع كتابة المسارات يدوياً أو تمرير روابط ضارة
@@ -383,7 +394,7 @@ class HeroBanner(models.Model):
             self.link_type = 'all_products'
 
         if self.link_type == 'all_products':
-            if not self.button_link:
+            if not self.button_link or not _is_safe_navigation_url(self.button_link):
                 self.button_link = '/products/'
         elif self.link_type == 'gifting':
             self.button_link = '/gifting/'
@@ -398,6 +409,11 @@ class HeroBanner(models.Model):
             self.button_link = cleaned if _is_safe_navigation_url(cleaned) else '/products/'
         elif not self.button_link:
             self.button_link = '/products/'
+
+        if not _is_safe_navigation_url(self.button_link):
+            self.button_link = '/products/'
+        if self.custom_url and not _is_safe_navigation_url(self.custom_url):
+            self.custom_url = ''
         super().save(*args, **kwargs)
 
     @property
@@ -1075,7 +1091,7 @@ class Order(models.Model):
         return f"طلب #{self.order_number}{gift_badge} — {self.customer_name} ({self.get_status_display()})"
 
     def _adjust_stock_from_items(self, delta_sign):
-        """تحديث كميات المخزون ذرياً لجميع منتجات الطلب ومحتويات الباقات (delta_sign: +1 استرجاع، -1 خصم)"""
+        """تحديث كميات المخزون ذرياً مع أقفال مرتبة لمنع الـ Deadlock وإبطال الكاش عند عبور الصفر"""
         qty_by_pid = {}
         items_qs = self.items.select_related('product', 'bundle').prefetch_related('bundle__items__product')
         for item in items_qs:
@@ -1086,46 +1102,107 @@ class Order(models.Model):
                     if b_item.product_id:
                         qty_by_pid[b_item.product_id] = qty_by_pid.get(b_item.product_id, 0) + (b_item.quantity * item.quantity)
 
-        for pid, qty in qty_by_pid.items():
-            if delta_sign > 0:
-                Product.objects.filter(pk=pid).update(stock_quantity=F('stock_quantity') + qty)
-            else:
-                Product.objects.filter(pk=pid).update(
-                    stock_quantity=Case(
-                        When(stock_quantity__gte=qty, then=F('stock_quantity') - qty),
-                        default=Value(0),
+        if not qty_by_pid:
+            return
+
+        crossed_zero = False
+        ordered_pids = sorted(qty_by_pid.keys())
+        with transaction.atomic():
+            locked_products = {
+                p.id: p
+                for p in Product.objects.select_for_update().filter(pk__in=ordered_pids).order_by('id')
+            }
+            for pid in ordered_pids:
+                prod = locked_products.get(pid)
+                if not prod:
+                    continue
+                qty = qty_by_pid[pid]
+                old_stock = prod.stock_quantity or 0
+                if delta_sign > 0:
+                    new_stock = old_stock + qty
+                    Product.objects.filter(pk=pid).update(stock_quantity=F('stock_quantity') + qty)
+                else:
+                    new_stock = max(0, old_stock - qty)
+                    Product.objects.filter(pk=pid).update(
+                        stock_quantity=Case(
+                            When(stock_quantity__gte=qty, then=F('stock_quantity') - qty),
+                            default=Value(0),
+                        )
                     )
-                )
+                if (old_stock <= 0 < new_stock) or (old_stock > 0 and new_stock <= 0):
+                    crossed_zero = True
+
+        if crossed_zero:
+            from .cache_service import invalidate_home_and_catalog_cache, schedule_invalidation
+            schedule_invalidation(invalidate_home_and_catalog_cache)
 
     def restore_stock(self):
-        """إرجاع كميات هذا الطلب للمخزون إذا كان مخصوماً سابقاً (يشمل المنتجات العادية ومحتويات باقات الهدايا)"""
-        if self.stock_deducted:
+        """إرجاع كميات هذا الطلب للمخزون ذرياً مرة واحدة فقط (يشمل المنتجات ومحتويات الباقات)"""
+        if not self.pk:
+            return False
+        with transaction.atomic():
+            locked = Order.objects.select_for_update().filter(pk=self.pk).first()
+            if not locked or not locked.stock_deducted:
+                self.stock_deducted = False
+                return False
             self._adjust_stock_from_items(delta_sign=1)
+            Order.objects.filter(pk=self.pk, stock_deducted=True).update(stock_deducted=False)
             self.stock_deducted = False
-            self.save(update_fields=['stock_deducted'])
+        try:
+            from django.core.cache import cache
+            cache.delete('bv_admin_pending_orders')
+        except Exception:
+            pass
+        return True
 
     def deduct_stock(self):
-        """خصم كميات هذا الطلب من المخزون (يشمل المنتجات العادية ومحتويات باقات الهدايا)"""
-        if not self.stock_deducted:
+        """خصم كميات هذا الطلب من المخزون ذرياً مرة واحدة فقط (يشمل المنتجات ومحتويات الباقات)"""
+        if not self.pk:
+            return False
+        with transaction.atomic():
+            locked = Order.objects.select_for_update().filter(pk=self.pk).first()
+            if not locked or locked.stock_deducted:
+                self.stock_deducted = True
+                return False
             self._adjust_stock_from_items(delta_sign=-1)
+            Order.objects.filter(pk=self.pk, stock_deducted=False).update(stock_deducted=True)
             self.stock_deducted = True
-            self.save(update_fields=['stock_deducted'])
+        try:
+            from django.core.cache import cache
+            cache.delete('bv_admin_pending_orders')
+        except Exception:
+            pass
+        return True
 
     def save(self, *args, **kwargs):
-        # معالجة استرجاع أو خصم المخزون آلياً عند تغيير حالة الطلب
+        # توحيد انتقالات المخزون ذرياً داخل transaction.atomic() + select_for_update() لمنع الازدواج
         is_new = self.pk is None
         prev_status = None
-        if not is_new:
-            prev = Order.objects.filter(pk=self.pk).values('status', 'stock_deducted').first()
-            if prev:
-                prev_status = prev['status']
-                if self.status == 'cancelled' and prev['stock_deducted']:
-                    self.stock_deducted = False
-                    self._adjust_stock_from_items(delta_sign=1)
-                elif self.status != 'cancelled' and not prev['stock_deducted']:
-                    self.stock_deducted = True
-                    self._adjust_stock_from_items(delta_sign=-1)
-        super().save(*args, **kwargs)
+        update_fields = kwargs.get('update_fields')
+        should_sync_stock = (update_fields is None) or ('status' in update_fields)
+
+        with transaction.atomic():
+            if not is_new:
+                prev = (
+                    Order.objects.select_for_update()
+                    .filter(pk=self.pk)
+                    .values('status', 'stock_deducted')
+                    .first()
+                )
+                if prev:
+                    prev_status = prev['status']
+                    if should_sync_stock:
+                        if self.status == 'cancelled' and prev['stock_deducted']:
+                            self.stock_deducted = False
+                            self._adjust_stock_from_items(delta_sign=1)
+                            if update_fields is not None and 'stock_deducted' not in update_fields:
+                                kwargs['update_fields'] = list(update_fields) + ['stock_deducted']
+                        elif self.status != 'cancelled' and not prev['stock_deducted']:
+                            self.stock_deducted = True
+                            self._adjust_stock_from_items(delta_sign=-1)
+                            if update_fields is not None and 'stock_deducted' not in update_fields:
+                                kwargs['update_fields'] = list(update_fields) + ['stock_deducted']
+            super().save(*args, **kwargs)
 
         try:
             from django.core.cache import cache
@@ -1174,7 +1251,6 @@ class Order(models.Model):
                         link=f"/order-success/{self.order_number}/"
                     )
                 try:
-                    from django.db import transaction
                     from .push_notifications import send_order_status_push
                     order_ref = self
                     new_stat = self.status
@@ -1341,7 +1417,14 @@ class Notification(models.Model):
         except Exception:
             pass
 
+    def clean(self):
+        super().clean()
+        if self.link and not _is_safe_navigation_url(self.link):
+            raise ValidationError({'link': 'رابط الإشعار غير آمن. يجب أن يبدأ بـ / أو https:// أو http:// فقط.'})
+
     def save(self, *args, **kwargs):
+        if self.link and not _is_safe_navigation_url(self.link):
+            self.link = ''
         super().save(*args, **kwargs)
         self._invalidate_unread_count_cache()
 

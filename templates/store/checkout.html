@@ -31,6 +31,7 @@
 
     <form id="checkout-form" method="POST" enctype="multipart/form-data" hx-boost="false" class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {% csrf_token %}
+        <input type="hidden" name="checkout_nonce" value="{{ checkout_nonce }}">
 
         <!-- Left Column: Order Type, Details, Gifting & Payment (7 Cols) -->
         <div class="lg:col-span-7 space-y-4">
@@ -462,8 +463,14 @@
                                 <span class="text-[10px] text-slate-400 block">صندوق هدايا أنيق مع شريط تقديم وبطاقة الإهداء</span>
                             </div>
                         </div>
-                        <span class="px-2.5 py-1 rounded-full bg-pink-50 text-brand-700 text-xs font-bold font-num border border-pink-200 shrink-0">
-                            +{{ store_settings.gift_wrapping_fee_yer|floatformat:0 }} ر.ي
+                        <span class="px-2.5 py-1 rounded-full {% if has_free_bundle_packaging %}bg-emerald-50 text-emerald-700 border-emerald-200{% else %}bg-pink-50 text-brand-700 border-pink-200{% endif %} text-xs font-bold font-num border shrink-0">
+                            {% if has_free_bundle_packaging %}
+                                مشمول مجاناً مع الباقة
+                            {% elif store_settings.gift_wrapping_fee_yer == 0 %}
+                                مجاناً
+                            {% else %}
+                                +{{ store_settings.gift_wrapping_fee_yer|floatformat:0 }} ر.ي
+                            {% endif %}
                         </span>
                     </label>
 
@@ -505,7 +512,7 @@
                 </div>
 
                 <!-- Payment Select Dropdown -->
-                <input type="hidden" name="payment_currency_selected" id="payment_currency_selected_input" value="{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}">
+                <input type="hidden" name="payment_currency_selected" id="payment_currency_selected_input" data-active-currency="{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}" value="{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 mb-1.5">
                         اختر طريقة الدفع:
@@ -545,7 +552,12 @@
                 <div id="payment-details-wrapper" class="pt-1">
                     {% for method in payment_methods %}
                     <div 
-                        id="payment-card-{{ method.id }}" 
+                        id="payment-card-{{ method.id }}"
+                        data-method-id="{{ method.id }}"
+                        data-currency="{{ method.currency }}"
+                        data-country="{{ method.bank_country }}"
+                        data-iscod="{{ method.is_cod|yesno:'true,false' }}"
+                        data-selected-currency="{% if method.is_cod %}YER{% elif method.currency == 'SAR' or method.bank_country == 'SA' %}SAR{% elif method.currency == 'YER' %}YER{% elif active_currency == 'SAR' %}SAR{% else %}YER{% endif %}"
                         class="payment-detail-card {% if not forloop.first %}hidden{% endif %} rounded-2xl p-4 sm:p-5 border border-pink-200 bg-pink-50/20 space-y-3 transition-all duration-300 shadow-2xs"
                     >
                         <!-- Method Title Header -->
@@ -566,26 +578,49 @@
                             <span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">الدفع عند الاستلام</span>
                             {% elif method.currency == 'SAR' or method.bank_country == 'SA' %}
                             <span class="px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-700 text-[10px] font-bold border border-pink-200">تحويل بالسعودي</span>
+                            {% elif method.currency == 'BOTH' %}
+                            <span class="px-2.5 py-0.5 rounded-full bg-pink-50 text-brand-700 text-[10px] font-bold border border-pink-200">يقبل الريال اليمني والسعودي</span>
                             {% else %}
                             <span class="px-2.5 py-0.5 rounded-full bg-pink-50 text-slate-800 text-[10px] font-bold border border-pink-200">تحويل باليمني</span>
                             {% endif %}
                         </div>
 
                         {% if not method.is_cod %}
+                        {% if method.currency == 'BOTH' and method.bank_country != 'SA' %}
+                        <!-- Dual-Currency Selector for BOTH accounts (e.g. Kuraimi Bank) -->
+                        <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-pink-200 text-[11px]">
+                            <span class="font-bold text-slate-700">عملة التحويل المختارة:</span>
+                            <div class="inline-flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    data-both-curr="YER"
+                                    onclick="setBothMethodCurrency('{{ method.id }}', 'YER')"
+                                    class="both-curr-btn px-2.5 py-1 rounded-lg font-bold transition cursor-pointer {% if active_currency != 'SAR' %}bg-brand-500 text-white{% else %}bg-pink-50 text-slate-700 border border-pink-200{% endif %}"
+                                >ريال يمني (YER)</button>
+                                <button
+                                    type="button"
+                                    data-both-curr="SAR"
+                                    onclick="setBothMethodCurrency('{{ method.id }}', 'SAR')"
+                                    class="both-curr-btn px-2.5 py-1 rounded-lg font-bold transition cursor-pointer {% if active_currency == 'SAR' %}bg-brand-500 text-white{% else %}bg-pink-50 text-slate-700 border border-pink-200{% endif %}"
+                                >ريال سعودي (SAR)</button>
+                            </div>
+                        </div>
+                        {% endif %}
+
                         <!-- Exact Amount to Transfer Card with Copy Button -->
                         <div class="p-3 rounded-xl bg-white border border-pink-200 flex items-center justify-between flex-wrap gap-2 shadow-2xs">
                             <div>
                                 <span class="text-[11px] text-slate-500 font-bold block">المبلغ المطلوب تحويله:</span>
                                 {% if method.currency == 'SAR' or method.bank_country == 'SA' %}
                                 <div class="flex items-baseline gap-1 mt-0.5">
-                                    <span id="amount-val-{{ method.id }}" class="font-black text-slate-950 text-base sm:text-lg font-num">{{ total_sar }}</span>
-                                    <span class="text-xs font-bold text-slate-700">ريال سعودي</span>
+                                    <span id="amount-val-{{ method.id }}" data-amount-role="primary" class="font-black text-slate-950 text-base sm:text-lg font-num">{{ total_sar }}</span>
+                                    <span data-amount-role="unit" class="text-xs font-bold text-slate-700">ريال سعودي</span>
                                 </div>
                                 {% else %}
                                 <div class="flex items-baseline gap-1.5 mt-0.5">
-                                    <span id="amount-val-{{ method.id }}" class="font-black text-slate-950 text-base sm:text-lg font-num">{{ total_yer|floatformat:0 }}</span>
-                                    <span class="text-xs font-bold text-slate-600">ر.ي</span>
-                                    <span class="text-[10px] text-slate-500 font-medium font-num">({{ total_sar }} ر.س)</span>
+                                    <span id="amount-val-{{ method.id }}" data-amount-role="primary" class="font-black text-slate-950 text-base sm:text-lg font-num">{% if method.currency == 'BOTH' and active_currency == 'SAR' %}{{ total_sar }}{% else %}{{ total_yer|floatformat:0 }}{% endif %}</span>
+                                    <span data-amount-role="unit" class="text-xs font-bold text-slate-600">{% if method.currency == 'BOTH' and active_currency == 'SAR' %}ريال سعودي{% else %}ر.ي{% endif %}</span>
+                                    <span data-amount-role="secondary" class="text-[10px] text-slate-500 font-medium font-num">{% if method.currency == 'BOTH' and active_currency == 'SAR' %}({{ total_yer|floatformat:0 }} ر.ي){% else %}({{ total_sar }} ر.س){% endif %}</span>
                                 </div>
                                 {% endif %}
                             </div>
@@ -669,12 +704,15 @@
                 </div>
 
                 <!-- 4. Upload Receipt Slip & Transaction Number -->
-                <div class="pt-3 border-t border-pink-100 space-y-3 bg-white p-4 rounded-xl border border-pink-200 shadow-2xs">
-                    <div class="flex items-center gap-2">
-                        <div class="w-7 h-7 rounded-lg bg-pink-50 text-brand-600 border border-pink-100 flex items-center justify-center shrink-0">
-                            <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                <div id="payment-proof-box" class="pt-3 border-t border-pink-100 space-y-3 bg-white p-4 rounded-xl border border-pink-200 shadow-2xs">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="flex items-center gap-2">
+                            <div class="w-7 h-7 rounded-lg bg-pink-50 text-brand-600 border border-pink-100 flex items-center justify-center shrink-0">
+                                <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                            </div>
+                            <h4 id="payment-proof-heading" class="font-bold text-slate-900 text-xs sm:text-sm">إثبات التحويل البنكي (أرفق السند أو أدخل رقم الحوالة)</h4>
                         </div>
-                        <h4 class="font-bold text-slate-900 text-xs sm:text-sm">إرفاق إشعار أو سند التحويل (اختياري)</h4>
+                        <span id="payment-proof-badge" class="px-2 py-0.5 rounded-full bg-rose-50 text-brand-700 text-[10px] font-bold border border-pink-200">مطلوب للتحويل البنكي</span>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -850,6 +888,55 @@
         }
     }
 
+    function getLatestTotalsFromDom() {
+        const totalsEl = document.getElementById('checkout-totals');
+        return {
+            yer: (totalsEl && totalsEl.dataset.totalYer) ? totalsEl.dataset.totalYer : '{{ total_yer|floatformat:0 }}',
+            sar: (totalsEl && totalsEl.dataset.totalSar) ? totalsEl.dataset.totalSar : '{{ total_sar }}'
+        };
+    }
+
+    function updateCardDisplayForCurrency(card, totalYer, totalSar) {
+        if (!card || card.dataset.iscod === 'true') return;
+        const primaryEl = card.querySelector('[data-amount-role="primary"]');
+        const unitEl = card.querySelector('[data-amount-role="unit"]');
+        const secondaryEl = card.querySelector('[data-amount-role="secondary"]');
+        const cardCurrency = card.dataset.currency || '';
+        const cardCountry = card.dataset.country || '';
+        const selectedCurrency = card.dataset.selectedCurrency || 'YER';
+
+        const showSarPrimary = (cardCurrency === 'SAR' || cardCountry === 'SA' || (cardCurrency === 'BOTH' && selectedCurrency === 'SAR'));
+        if (primaryEl) {
+            primaryEl.textContent = showSarPrimary ? totalSar : totalYer;
+        }
+        if (unitEl) {
+            unitEl.textContent = showSarPrimary ? 'ريال سعودي' : 'ر.ي';
+        }
+        if (secondaryEl) {
+            secondaryEl.textContent = showSarPrimary ? ('(' + totalYer + ' ر.ي)') : ('(' + totalSar + ' ر.س)');
+        }
+    }
+
+    function setBothMethodCurrency(methodId, chosenCurrency) {
+        const card = document.getElementById(`payment-card-${methodId}`);
+        const currencyInput = document.getElementById('payment_currency_selected_input');
+        const normalized = (chosenCurrency === 'SAR') ? 'SAR' : 'YER';
+        if (card) {
+            card.dataset.selectedCurrency = normalized;
+            card.querySelectorAll('.both-curr-btn').forEach(btn => {
+                const isSelected = btn.getAttribute('data-both-curr') === normalized;
+                btn.className = isSelected
+                    ? 'both-curr-btn px-2.5 py-1 rounded-lg font-bold transition cursor-pointer bg-brand-500 text-white'
+                    : 'both-curr-btn px-2.5 py-1 rounded-lg font-bold transition cursor-pointer bg-pink-50 text-slate-700 border border-pink-200';
+            });
+            const totals = getLatestTotalsFromDom();
+            updateCardDisplayForCurrency(card, totals.yer, totals.sar);
+        }
+        if (currencyInput) {
+            currencyInput.value = normalized;
+        }
+    }
+
     function onPaymentMethodSelect(methodId) {
         document.querySelectorAll('.payment-detail-card').forEach(card => {
             card.classList.add('hidden');
@@ -861,14 +948,43 @@
         }
         const selectEl = document.getElementById('payment-method-select');
         const currencyInput = document.getElementById('payment_currency_selected_input');
+        const proofHeading = document.getElementById('payment-proof-heading');
+        const proofBadge = document.getElementById('payment-proof-badge');
         if (selectEl && currencyInput && selectEl.selectedIndex >= 0) {
             const opt = selectEl.options[selectEl.selectedIndex];
             const optCurrency = opt ? opt.getAttribute('data-currency') : '';
             const optCountry = opt ? opt.getAttribute('data-country') : '';
-            if (optCurrency === 'SAR' || optCountry === 'SA') {
+            const optIsCod = opt ? opt.getAttribute('data-iscod') === 'true' : false;
+            const defaultCurrency = currencyInput.dataset.activeCurrency === 'SAR' ? 'SAR' : 'YER';
+
+            if (optIsCod) {
+                currencyInput.value = 'YER';
+            } else if (optCurrency === 'SAR' || optCountry === 'SA') {
                 currencyInput.value = 'SAR';
             } else if (optCurrency === 'YER') {
                 currencyInput.value = 'YER';
+            } else if (optCurrency === 'BOTH') {
+                const cardCurr = (selectedCard && selectedCard.dataset.selectedCurrency) || defaultCurrency;
+                const resolvedCurr = (cardCurr === 'SAR') ? 'SAR' : 'YER';
+                currencyInput.value = resolvedCurr;
+                if (selectedCard) {
+                    const totals = getLatestTotalsFromDom();
+                    updateCardDisplayForCurrency(selectedCard, totals.yer, totals.sar);
+                }
+            } else {
+                currencyInput.value = defaultCurrency;
+            }
+
+            if (proofHeading && proofBadge) {
+                if (optIsCod) {
+                    proofHeading.textContent = 'إرفاق إشعار أو سند التحويل (اختياري للدفع عند الاستلام)';
+                    proofBadge.textContent = 'اختياري';
+                    proofBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200';
+                } else {
+                    proofHeading.textContent = 'إثبات التحويل البنكي (أرفق السند أو أدخل رقم الحوالة)';
+                    proofBadge.textContent = 'مطلوب للتحويل البنكي';
+                    proofBadge.className = 'px-2 py-0.5 rounded-full bg-rose-50 text-brand-700 text-[10px] font-bold border border-pink-200';
+                }
             }
         }
     }
@@ -891,21 +1007,10 @@
         });
     }
 
-    // Synchronize payment cards with live HTMX totals
+    // Synchronize payment cards with live HTMX totals using data-currency attributes (never innerHTML)
     window.syncPaymentAmounts = function(totalYer, totalSar) {
-        document.querySelectorAll('[id^="amount-val-"]').forEach(el => {
-            const card = el.closest('.payment-detail-card');
-            if (card) {
-                if (card.innerHTML.includes('ريال سعودي') && !card.innerHTML.includes('ر.ي')) {
-                    el.innerText = totalSar;
-                } else {
-                    el.innerText = totalYer;
-                    const sarSub = card.querySelector('.font-num.text-slate-500');
-                    if (sarSub) {
-                        sarSub.innerText = '(' + totalSar + ' ر.س)';
-                    }
-                }
-            }
+        document.querySelectorAll('.payment-detail-card').forEach(card => {
+            updateCardDisplayForCurrency(card, totalYer, totalSar);
         });
     };
 

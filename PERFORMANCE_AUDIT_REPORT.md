@@ -23,12 +23,12 @@
 | `checkout_get` (`/checkout/`, auth client) | 19.75 -> 10.48 | 15.34 -> 8.98 | 31.53 -> 17.29 | 15 -> 14 | 10 -> 9 | **-46.9%** |
 | `shipping_fee_htmx` (`/get-shipping-fee/`, auth client) | 5.23 -> 2.58 | 3.90 -> 1.94 | 9.75 -> 5.28 | 11 -> 10 | 6 -> 4 | **-50.7%** |
 | `account_profile` (`/account/`, auth client) | **67.05 -> 22.10** | 49.52 -> 19.50 | **137.12 -> 32.73** | **30 -> 22** | **25 -> 16** | **-67.0%** |
-| `admin_dashboard` (`/cpanel-0x110/`) | **60.91 -> 22.54** | 30.81 -> 9.46 | **198.20 -> 75.65** | 18 -> 17 | **11 -> 7** | **-63.0%** |
-| `admin_products_list` (`/cpanel-0x110/store/product/`) | **168.29 -> 53.59** | 99.10 -> 49.42 | **491.99 -> 71.04** | 26 -> 23 | 18 -> 15 | **-68.2%** |
-| `admin_orders_list` (`/cpanel-0x110/store/order/`) | 27.93 -> 18.27 | 26.75 -> 16.78 | 33.34 -> 24.73 | 21 -> 20 | 14 -> 13 | **-34.6%** |
-| `admin_categories_list` (`/cpanel-0x110/store/category/`) | 38.31 -> 25.00 | 36.28 -> 23.47 | 47.02 -> 28.99 | 24 -> 23 | 17 -> 16 | **-34.7%** |
-| `admin_brands_list` (`/cpanel-0x110/store/brand/`) | 35.59 -> 21.36 | 34.70 -> 20.21 | 45.70 -> 26.13 | 21 -> 20 | 14 -> 13 | **-40.0%** |
-| `admin_bundles_list` (`/cpanel-0x110/store/giftbundle/`) | 39.04 -> 21.02 | 39.95 -> 19.75 | 44.88 -> 26.40 | 21 -> 20 | 13 -> 12 | **-46.2%** |
+| `admin_dashboard` (`/<SECRET_ADMIN_URL>/`) | **60.91 -> 22.54** | 30.81 -> 9.46 | **198.20 -> 75.65** | 18 -> 17 | **11 -> 7** | **-63.0%** |
+| `admin_products_list` (`/<SECRET_ADMIN_URL>/store/product/`) | **168.29 -> 53.59** | 99.10 -> 49.42 | **491.99 -> 71.04** | 26 -> 23 | 18 -> 15 | **-68.2%** |
+| `admin_orders_list` (`/<SECRET_ADMIN_URL>/store/order/`) | 27.93 -> 18.27 | 26.75 -> 16.78 | 33.34 -> 24.73 | 21 -> 20 | 14 -> 13 | **-34.6%** |
+| `admin_categories_list` (`/<SECRET_ADMIN_URL>/store/category/`) | 38.31 -> 25.00 | 36.28 -> 23.47 | 47.02 -> 28.99 | 24 -> 23 | 17 -> 16 | **-34.7%** |
+| `admin_brands_list` (`/<SECRET_ADMIN_URL>/store/brand/`) | 35.59 -> 21.36 | 34.70 -> 20.21 | 45.70 -> 26.13 | 21 -> 20 | 14 -> 13 | **-40.0%** |
+| `admin_bundles_list` (`/<SECRET_ADMIN_URL>/store/giftbundle/`) | 39.04 -> 21.02 | 39.95 -> 19.75 | 44.88 -> 26.40 | 21 -> 20 | 13 -> 12 | **-46.2%** |
 
 *Max single query time measured after optimization dropped from `7.0 ms` (`admin_products_list` date truncation) to `0.0 ms` across all 20 endpoints on the local benchmark dataset.*
 
@@ -49,7 +49,7 @@
    - `account_profile_view` evaluated `.count()`, 2 filtered `.count()` queries, a separate `exclude(status='cancelled')` iteration, an un-cached `Notification` count query, and un-cached `ShippingZone` list. Evaluated `orders` and `notifications` cleanly in memory once and reused cached `bv_shipping_zones_active` -> **25 -> 16** warm queries and **-67.0%** avg latency.
 
 5. **Admin `date_hierarchy` Full-Day Truncation & Uncached Dashboard KPIs (`store/admin.py`)**
-   - Removed `date_hierarchy` on `ProductAdmin` and cached `custom_admin_each_context` KPI aggregates for 30s with explicit `Order`/`Product` signal invalidation -> `/cpanel-0x110/` warm queries **11 -> 7** (-63.0% avg ms) and `/cpanel-0x110/store/product/` P95 **491.99 ms -> 71.04 ms**.
+   - Removed `date_hierarchy` on `ProductAdmin` and cached `custom_admin_each_context` KPI aggregates for 30s with explicit `Order`/`Product` signal invalidation -> `/<SECRET_ADMIN_URL>/` warm queries **11 -> 7** (-63.0% avg ms) and `/<SECRET_ADMIN_URL>/store/product/` P95 **491.99 ms -> 71.04 ms**.
 
 6. **Remaining Baseline Queries Explained (Authenticated Requests)**
    - Warm authenticated routes (`cart_view`, `checkout_get`, `shipping_fee_htmx`, `admin_*`) retain ~4–5 base queries: 1 `SELECT auth_user` + `SAVEPOINT` / `UPDATE django_session` / `RELEASE SAVEPOINT` because `SESSION_SAVE_EVERY_REQUEST = True` is explicitly enforced by `store/tests/test_user_routes.py:857`. Switching to `cached_db` still eliminated warm session `SELECT django_session` DB reads!

@@ -145,7 +145,9 @@ class EnhancementSystemTests(TestCase):
             'quantity': 1
         })
         bad_file = SimpleUploadedFile("receipt.exe", b"fake binary executable content", content_type="application/octet-stream")
+        self.client.get(reverse('store:checkout'))
         checkout_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'عميل تجريبي',
             'customer_phone': '771234567',
             'shipping_city': self.zone_sanaa.id,
@@ -168,7 +170,9 @@ class EnhancementSystemTests(TestCase):
             'quantity': 1
         })
         large_file = SimpleUploadedFile("big_receipt.jpg", b"0" * (11 * 1024 * 1024), content_type="image/jpeg")
+        self.client.get(reverse('store:checkout'))
         checkout_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'عميل تجريبي كبير',
             'customer_phone': '771234568',
             'shipping_city': self.zone_sanaa.id,
@@ -242,7 +246,9 @@ class EnhancementSystemTests(TestCase):
             'quantity': 1
         })
         fake_image = SimpleUploadedFile("exploit.jpg", b"<?php echo 'malicious payload'; ?>", content_type="image/jpeg")
+        self.client.get(reverse('store:checkout'))
         checkout_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'عميل هجوم',
             'customer_phone': '771239999',
             'shipping_city': self.zone_sanaa.id,
@@ -270,7 +276,9 @@ class EnhancementSystemTests(TestCase):
             'product_id': self.product.id,
             'quantity': 1
         })
+        self.client.get(reverse('store:checkout'))
         checkout_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'عميل حقيقي',
             'customer_phone': '775556677',
             'shipping_city': self.zone_sanaa.id,
@@ -295,7 +303,9 @@ class EnhancementSystemTests(TestCase):
         self.product.stock_quantity = 1
         self.product.save(update_fields=['stock_quantity'])
 
+        self.client.get(reverse('store:checkout'))
         checkout_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'عميل متزامن',
             'customer_phone': '778899001',
             'shipping_city': self.zone_sanaa.id,

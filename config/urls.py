@@ -11,7 +11,7 @@ raw_admin_url = os.getenv('DJANGO_ADMIN_URL', 'admin').strip().strip('/')
 admin_url = raw_admin_url if raw_admin_url else 'admin'
 
 
-def fake_admin_honeypot(request):
+def fake_admin_honeypot(request, subpath=''):
     """إرجاع 404 لأي متطفل أو روبوت فحص يحاول استكشاف مسار admin/ التقليدي إذا تم تغييره"""
     raise Http404("الصفحة غير موجودة")
 
@@ -19,7 +19,16 @@ def fake_admin_honeypot(request):
 urlpatterns = [
     # لوحة الإدارة الفاخرة (على المسار السري المحدد)
     path(f'{admin_url}/', admin.site.urls),
-    
+]
+
+# إذا تم تخصيص مسار إداري سري مختلف عن 'admin'، نحمي كامل نطاق 'admin/' بفخ 404 قبل أي مسار آخر
+if admin_url != 'admin':
+    urlpatterns += [
+        path('admin/', fake_admin_honeypot),
+        path('admin/<path:subpath>', fake_admin_honeypot),
+    ]
+
+urlpatterns += [
     # مسارات المتجر
     path('', include('store.urls')),
     
@@ -38,10 +47,6 @@ urlpatterns = [
     path('health/', store_views.health_check, name='health_check'),
     path('healthz/', store_views.health_check, name='healthz_check'),
 ]
-
-# إذا تم تخصيص مسار إداري سري مختلف عن 'admin'، نحمي مسار 'admin/' القديم بإرجاع 404 وهمي
-if admin_url != 'admin':
-    urlpatterns.append(path('admin/', fake_admin_honeypot))
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

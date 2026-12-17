@@ -81,12 +81,15 @@ class GiftingEngineOverhaulTests(TestCase):
         """التحقق من أن مخزون محتويات الباقة يُخصم عند الطلب ويُسترجع 100% عند إلغاء الطلب ويُخصم عند إعادة التفعيل"""
         self.client.login(username='customer1', password='Password123!')
         
-        # 1. الطلب المباشر للباقة
-        response = self.client.get(reverse('store:gift_bundle_order_direct', kwargs={'slug': self.bundle.slug}))
+        # 1. الطلب المباشر للباقة (POST فقط لمنع هجمات CSRF عبر GET)
+        response = self.client.post(reverse('store:gift_bundle_order_direct', kwargs={'slug': self.bundle.slug}))
         self.assertEqual(response.status_code, 302)
 
-        # 2. إتمام الطلب في صفحة checkout
+        # 2. إتمام الطلب في صفحة checkout (الحصول على checkout_nonce كالمتصفح الحقيقي)
+        self.client.get(reverse('store:checkout'))
+        checkout_nonce = self.client.session.get('checkout_nonce')
         checkout_data = {
+            'checkout_nonce': checkout_nonce,
             'order_type': 'gift',
             'is_gift': 'true',
             'customer_name': 'أحمد العولقي',
@@ -95,6 +98,7 @@ class GiftingEngineOverhaulTests(TestCase):
             'shipping_address': 'حدة - جوار البنك المركزي',
             'payment_method': self.payment.id,
             'payment_currency_selected': 'YER',
+            'payment_reference_no': 'REF-BUNDLE-001',
             'recipient_name': 'سارة محمد',
             'recipient_phone': '777333444',
             'gift_card_sender': 'أحمد',
@@ -216,12 +220,12 @@ class GiftingEngineOverhaulTests(TestCase):
         )
 
         # 1. كزائر غير مسجل: يجب منعه
-        res_anon = self.client.get(reverse('store:admin_print_gift_card', kwargs={'order_id': order.id}))
+        res_anon = self.client.get(reverse('admin:store_order_print_gift_card', kwargs={'order_id': order.id}))
         self.assertEqual(res_anon.status_code, 302)
 
         # 2. كمسؤول إدارة: يجب فتح شاشة الطباعة بنجاح
         self.client.login(username='admin_staff', password='Password123!')
-        res_card = self.client.get(reverse('store:admin_print_gift_card', kwargs={'order_id': order.id}))
+        res_card = self.client.get(reverse('admin:store_order_print_gift_card', kwargs={'order_id': order.id}))
         self.assertEqual(res_card.status_code, 200)
         card_content = res_card.content.decode('utf-8')
         self.assertIn('ريم', card_content)
@@ -233,7 +237,7 @@ class GiftingEngineOverhaulTests(TestCase):
         self.assertIn('.webp', card_content)
 
         # بوليصة وسند المستلم للإدارة
-        res_slip = self.client.get(reverse('store:admin_print_recipient_slip', kwargs={'order_id': order.id}))
+        res_slip = self.client.get(reverse('admin:store_order_print_recipient_slip', kwargs={'order_id': order.id}))
         self.assertEqual(res_slip.status_code, 200)
         slip_content = res_slip.content.decode('utf-8')
         self.assertIn('بوليصة تسليم باقة إهداء فاخرة', slip_content)
@@ -253,8 +257,11 @@ class GiftingEngineOverhaulTests(TestCase):
             'grade': 'original'
         })
 
+        self.client.get(reverse('store:checkout'))
+        checkout_nonce = self.client.session.get('checkout_nonce')
         past_date = (date.today() - timedelta(days=5)).strftime('%Y-%m-%d')
         checkout_data = {
+            'checkout_nonce': checkout_nonce,
             'order_type': 'gift',
             'is_gift': 'true',
             'customer_name': 'عمر سالم',
@@ -263,6 +270,7 @@ class GiftingEngineOverhaulTests(TestCase):
             'shipping_address': 'حدة',
             'payment_method': self.payment.id,
             'payment_currency_selected': 'YER',
+            'payment_reference_no': 'REF-PAST-DATE',
             'recipient_name': 'صالح خالد',
             'recipient_phone': '777999000',
             'preferred_delivery_date': past_date,
@@ -304,7 +312,7 @@ class GiftingEngineOverhaulTests(TestCase):
 
         # 2. طباعة الفاتورة للإدارة عبر لوحة التحكم
         self.client.login(username='admin_staff', password='Password123!')
-        res_admin = self.client.get(reverse('store:admin_print_invoice', kwargs={'order_id': order.id}))
+        res_admin = self.client.get(reverse('admin:store_order_print_invoice', kwargs={'order_id': order.id}))
         self.assertEqual(res_admin.status_code, 200)
         admin_content = res_admin.content.decode('utf-8')
         self.assertIn('فاتورة مبيعات', admin_content)

@@ -50,11 +50,6 @@ urlpatterns = [
     path('gift-slip/<str:order_number>/', views.gift_slip_view, name='gift_slip'),
     path('api/order/<str:order_number>/save-invoice-image/', views.save_order_invoice_image, name='save_order_invoice_image'),
     
-    # بوالص وطباعة كروت الإهداء والفواتير للإدارة
-    path('admin/order/<int:order_id>/print-gift-card/', views.admin_print_gift_card, name='admin_print_gift_card'),
-    path('admin/order/<int:order_id>/print-recipient-slip/', views.admin_print_recipient_slip, name='admin_print_recipient_slip'),
-    path('admin/order/<int:order_id>/print-invoice/', views.admin_print_invoice, name='admin_print_invoice'),
-    
     # الحسابات والمصادقة (تسجيل الدخول، إنشاء حساب، ودخول Google)
     path('login/', views.login_view, name='login'),
     path('register/', views.register_view, name='register'),

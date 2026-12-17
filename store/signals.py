@@ -1,5 +1,5 @@
 import logging
-from django.db.models.signals import post_save, post_delete
+from django.db.models.signals import pre_save, post_save, post_delete
 from django.dispatch import receiver
 
 from .cache_service import (
@@ -33,16 +33,29 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 
+@receiver(pre_save, sender=Product)
+def product_capture_prev_stock(sender, instance, **kwargs):
+    """حفظ قيمة المخزون السابقة قبل التحديث لاكتشاف عبور الصفر في الاتجاهين (0 -> >0 و >0 -> 0)"""
+    if instance.pk:
+        update_fields = kwargs.get('update_fields')
+        if update_fields is None or 'stock_quantity' in update_fields:
+            instance._prev_stock_quantity = (
+                Product.objects.filter(pk=instance.pk).values_list('stock_quantity', flat=True).first()
+            )
+            return
+    instance._prev_stock_quantity = None
+
+
 @receiver([post_save, post_delete], sender=Product)
 def product_cache_invalidation(sender, instance, **kwargs):
-    """إبطال كاش المنتج والصفحة الرئيسية والكتالوج عند التعديل أو نفاد المخزون بأمان بعد التثبيت"""
+    """إبطال كاش المنتج والصفحة الرئيسية والكتالوج عند التعديل أو عبور المخزون للصفر في الاتجاهين"""
     update_fields = kwargs.get('update_fields')
-    if (
-        update_fields is not None
-        and set(update_fields) == {'stock_quantity'}
-        and (instance.stock_quantity or 0) > 0
-    ):
-        return
+    if update_fields is not None and set(update_fields) == {'stock_quantity'}:
+        prev_stock = getattr(instance, '_prev_stock_quantity', None)
+        curr_stock = instance.stock_quantity or 0
+        # لا نبطل الكاش فقط إذا ظل المخزون موجباً قبل وبعد التحديث (>0 -> >0)
+        if curr_stock > 0 and prev_stock is not None and prev_stock > 0:
+            return
     schedule_invalidation(lambda: invalidate_product_cache(product_id=instance.id, slug=instance.slug))
 
 

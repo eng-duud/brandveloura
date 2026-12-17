@@ -215,7 +215,9 @@ class UserRoutesAndOperationsTests(TestCase):
             'grade': 'master'
         })
 
+        self.client.get(reverse('store:checkout'))
         checkout_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'خالد أحمد',
             'customer_phone': '770001122',
             'customer_email': 'khaled@test.com',
@@ -251,7 +253,9 @@ class UserRoutesAndOperationsTests(TestCase):
             'quantity': 1
         })
 
+        self.client.get(reverse('store:checkout'))
         gift_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'محمد سعيد',
             'customer_phone': '771112233',
             'shipping_city': self.zone_sanaa.id,
@@ -476,7 +480,9 @@ class UserRoutesAndOperationsTests(TestCase):
         self.assertEqual(session['gift_data']['recipient_name'], 'خالد المنصوري')
 
         # 2. إتمام الطلب في صفحة الدفع
+        self.client.get(reverse('store:checkout'))
         checkout_post = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'صالح اليافعي',
             'customer_phone': '0550000000',
             'customer_email': 'saleh@example.com',

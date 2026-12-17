@@ -1362,15 +1362,35 @@
             }
         }
 
-        // Update Tray Avatars Stack
+        // Safe image URL validator for dynamic DOM construction
+        function safeGiftImgSrc(url) {
+            const val = String(url || '').trim();
+            if (val.startsWith('/') && !val.startsWith('//')) return val;
+            if (val.startsWith('https://') || val.startsWith('http://')) return val;
+            return '';
+        }
+
+        // Update Tray Avatars Stack (safe DOM APIs, zero innerHTML injection)
         const avatarsContainer = document.getElementById('tray-avatars-container');
         if (avatarsContainer) {
-            avatarsContainer.innerHTML = '';
+            avatarsContainer.replaceChildren();
             selectedItems.slice(0, 4).forEach(item => {
-                const imgEl = document.createElement('div');
-                imgEl.className = 'w-7 h-7 rounded-full bg-white border border-pink-300 overflow-hidden shrink-0 shadow-xs';
-                imgEl.innerHTML = item.img ? `<img src="${item.img}" class="w-full h-full object-cover">` : `<span class="text-[9px] text-slate-400">BV</span>`;
-                avatarsContainer.appendChild(imgEl);
+                const wrapEl = document.createElement('div');
+                wrapEl.className = 'w-7 h-7 rounded-full bg-white border border-pink-300 overflow-hidden shrink-0 shadow-xs flex items-center justify-center';
+                const safeSrc = safeGiftImgSrc(item.img);
+                if (safeSrc) {
+                    const img = document.createElement('img');
+                    img.src = safeSrc;
+                    img.alt = item.title || 'BV';
+                    img.className = 'w-full h-full object-cover';
+                    wrapEl.appendChild(img);
+                } else {
+                    const span = document.createElement('span');
+                    span.className = 'text-[9px] text-slate-400';
+                    span.textContent = 'BV';
+                    wrapEl.appendChild(span);
+                }
+                avatarsContainer.appendChild(wrapEl);
             });
         }
     }
@@ -1396,36 +1416,67 @@
         }
     }
 
-    // Step 4 Dynamic Review Renderer
+    // Step 4 Dynamic Review Renderer (safe DOM APIs, zero innerHTML)
     function renderStep4Review() {
         const reviewList = document.getElementById('step4-items-review-list');
         if (!reviewList) return;
 
-        reviewList.innerHTML = '';
+        reviewList.replaceChildren();
+
+        function buildReviewRow(imgSrc, titleText, badgeText, badgeClass, priceText) {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between p-3 rounded-2xl bg-pink-50/40 border border-pink-200 text-xs';
+
+            const left = document.createElement('div');
+            left.className = 'flex items-center gap-3';
+
+            const cleanedImg = String(imgSrc || '').trim();
+            if ((cleanedImg.startsWith('/') && !cleanedImg.startsWith('//')) || cleanedImg.startsWith('https://') || cleanedImg.startsWith('http://')) {
+                const imgEl = document.createElement('img');
+                imgEl.src = cleanedImg;
+                imgEl.alt = titleText || '';
+                imgEl.className = 'w-10 h-10 rounded-xl object-contain bg-white border border-pink-100 p-0.5';
+                left.appendChild(imgEl);
+            }
+
+            const info = document.createElement('div');
+            const titleP = document.createElement('p');
+            titleP.className = 'font-bold text-slate-900';
+            titleP.textContent = titleText || '';
+            const badgeSpan = document.createElement('span');
+            badgeSpan.className = badgeClass;
+            badgeSpan.textContent = badgeText || '';
+            info.appendChild(titleP);
+            info.appendChild(badgeSpan);
+            left.appendChild(info);
+
+            const priceSpan = document.createElement('span');
+            priceSpan.className = 'font-black text-slate-950 font-num';
+            priceSpan.textContent = `${priceText || ''} ر.ي`;
+
+            row.appendChild(left);
+            row.appendChild(priceSpan);
+            return row;
+        }
 
         // Perfumes
         document.querySelectorAll('.product-gift-card[data-perfume-id]').forEach(card => {
             const check = card.querySelector('.perfume-checkbox');
             if (check && check.checked) {
                 const pid = card.dataset.perfumeId;
-                const title = card.dataset.title;
-                const img = card.dataset.image;
+                const title = card.dataset.title || '';
+                const img = card.dataset.image || '';
                 const gradeLabel = document.getElementById(`perfume-grade-label-${pid}`)?.innerText || 'أصلي';
                 const price = document.getElementById(`perfume-price-${pid}`)?.innerText || '';
-
-                const row = document.createElement('div');
-                row.className = 'flex items-center justify-between p-3 rounded-2xl bg-pink-50/40 border border-pink-200 text-xs';
-                row.innerHTML = `
-                    <div class="flex items-center gap-3">
-                        <img src="${img}" class="w-10 h-10 rounded-xl object-contain bg-white border border-pink-100 p-0.5">
-                        <div>
-                            <p class="font-bold text-slate-900">${title}</p>
-                            <span class="text-[10px] text-brand-700 bg-white px-2 py-0.5 rounded border border-pink-200 font-bold">${gradeLabel}</span>
-                        </div>
-                    </div>
-                    <span class="font-black text-slate-950 font-num">${price} ر.ي</span>
-                `;
-                reviewList.appendChild(row);
+                reviewList.appendChild(
+                    buildReviewRow(
+                        img,
+                        title,
+                        gradeLabel,
+                        'text-[10px] text-brand-700 bg-white px-2 py-0.5 rounded border border-pink-200 font-bold',
+                        price
+                    )
+                );
             }
         });
 
@@ -1433,23 +1484,18 @@
         document.querySelectorAll('.product-gift-card[data-accessory-id]').forEach(card => {
             const check = card.querySelector('.accessory-checkbox');
             if (check && check.checked) {
-                const title = card.dataset.title;
-                const img = card.dataset.image;
-                const price = card.dataset.price;
-
-                const row = document.createElement('div');
-                row.className = 'flex items-center justify-between p-3 rounded-2xl bg-pink-50/40 border border-pink-200 text-xs';
-                row.innerHTML = `
-                    <div class="flex items-center gap-3">
-                        <img src="${img}" class="w-10 h-10 rounded-xl object-contain bg-white border border-pink-100 p-0.5">
-                        <div>
-                            <p class="font-bold text-slate-900">${title}</p>
-                            <span class="text-[10px] text-slate-500">ملحق إضافي</span>
-                        </div>
-                    </div>
-                    <span class="font-black text-slate-950 font-num">${price} ر.ي</span>
-                `;
-                reviewList.appendChild(row);
+                const title = card.dataset.title || '';
+                const img = card.dataset.image || '';
+                const price = card.dataset.price || '';
+                reviewList.appendChild(
+                    buildReviewRow(
+                        img,
+                        title,
+                        'ملحق إضافي',
+                        'text-[10px] text-slate-500',
+                        price
+                    )
+                );
             }
         });
 

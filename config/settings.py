@@ -3,6 +3,7 @@ import sys
 import hashlib
 from pathlib import Path
 from urllib.parse import urlparse
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 # Build paths inside the project
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -14,55 +15,78 @@ try:
 except ImportError:
     pass
 
+
+def _env_bool(name, default='False'):
+    return os.getenv(name, default).strip().lower() in ('true', '1', 'yes', 'on')
+
+
 SECRET_KEY_ENV = os.getenv('DJANGO_SECRET_KEY', '').strip()
-DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() in ('true', '1')
+DEBUG = _env_bool('DJANGO_DEBUG', 'False')
 
 RUNNING_TESTS = len(sys.argv) > 1 and sys.argv[1] == 'test'
 RUNNING_COLLECTSTATIC = len(sys.argv) > 1 and sys.argv[1] == 'collectstatic'
 
 if SECRET_KEY_ENV:
+    if not DEBUG and not RUNNING_TESTS and not RUNNING_COLLECTSTATIC:
+        if len(SECRET_KEY_ENV) < 32 or SECRET_KEY_ENV.startswith('generate-a-strong-secret-key'):
+            raise ImproperlyConfigured(
+                "DJANGO_SECRET_KEY must be a strong secret (>= 32 chars) when DJANGO_DEBUG=False."
+            )
     SECRET_KEY = SECRET_KEY_ENV
 elif RUNNING_COLLECTSTATIC or RUNNING_TESTS:
     SECRET_KEY = get_random_secret_key()
 elif DEBUG:
     SECRET_KEY = hashlib.sha256(f"bv-local-dev-{BASE_DIR}".encode()).hexdigest()
 else:
-    db_secret_seed = os.getenv('DATABASE_URL', '').strip()
-    if db_secret_seed:
-        SECRET_KEY = hashlib.pbkdf2_hmac(
-            'sha256',
-            db_secret_seed.encode('utf-8'),
-            b'brandveloura-prod-key-derivation-v2',
-            100_000,
-        ).hex()
-    else:
-        SECRET_KEY = get_random_secret_key()
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY environment variable is required when DJANGO_DEBUG=False."
+    )
 
-# Clean ALLOWED_HOSTS (strip schemes like https:// if mistakenly passed)
+# Canonical public site origin used for sitemap.xml, robots.txt, and llms.txt (prevents Host cache poisoning)
+_raw_site_base_url = os.getenv('SITE_BASE_URL', 'https://brandveloura.com').strip().rstrip('/')
+SITE_BASE_URL = _raw_site_base_url if _raw_site_base_url.startswith(('http://', 'https://')) else 'https://brandveloura.com'
+
+# Clean ALLOWED_HOSTS (strip schemes like https:// if mistakenly passed; never inject localhost/wildcards in prod)
 ALLOWED_HOSTS = []
-DEFAULT_ALLOWED_HOSTS = 'brandveloura.com,www.brandveloura.com,.brandveloura.com,localhost,127.0.0.1'
+DEFAULT_ALLOWED_HOSTS = (
+    'brandveloura.com,www.brandveloura.com,localhost,127.0.0.1'
+    if (DEBUG or RUNNING_TESTS)
+    else 'brandveloura.com,www.brandveloura.com'
+)
+_allow_shared_railway = _env_bool('ALLOW_SHARED_RAILWAY_WILDCARDS', 'False')
+_allow_wildcard_hosts = _env_bool('ALLOW_WILDCARD_ALLOWED_HOSTS', 'False')
 raw_hosts = os.getenv('DJANGO_ALLOWED_HOSTS', DEFAULT_ALLOWED_HOSTS).split(',')
 for host in raw_hosts:
     cleaned = host.strip()
     if cleaned:
         cleaned = cleaned.replace('https://', '').replace('http://', '').rstrip('/')
-        # Ignore overly broad shared-hosting wildcards unless explicitly forced
-        if cleaned in ('.railway.app', '.up.railway.app') and os.getenv('ALLOW_SHARED_RAILWAY_WILDCARDS', 'False').lower() not in ('true', '1'):
+        if not cleaned:
             continue
-        if cleaned and cleaned not in ALLOWED_HOSTS:
+        # Ignore overly broad shared-hosting wildcards unless explicitly forced
+        if cleaned in ('.railway.app', '.up.railway.app') and not _allow_shared_railway:
+            continue
+        # In production, never accept localhost/loopback or leading-dot wildcards unless explicitly forced
+        if not DEBUG and not RUNNING_TESTS:
+            if cleaned in ('localhost', '127.0.0.1', '[::1]', '*'):
+                continue
+            if cleaned.startswith('.') and not _allow_wildcard_hosts:
+                continue
+        if cleaned not in ALLOWED_HOSTS:
             ALLOWED_HOSTS.append(cleaned)
 
 railway_domain = os.getenv('RAILWAY_PUBLIC_DOMAIN', '').strip()
 if railway_domain and railway_domain not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(railway_domain)
 if not ALLOWED_HOSTS:
-    ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'brandveloura.com', 'www.brandveloura.com', '.brandveloura.com']
-if RUNNING_TESTS and 'testserver' not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append('testserver')
-if '*' not in ALLOWED_HOSTS:
-    for domain_pattern in ['brandveloura.com', 'www.brandveloura.com', '.brandveloura.com', 'localhost', '127.0.0.1']:
-        if domain_pattern not in ALLOWED_HOSTS:
-            ALLOWED_HOSTS.append(domain_pattern)
+    ALLOWED_HOSTS = (
+        ['localhost', '127.0.0.1', 'brandveloura.com', 'www.brandveloura.com']
+        if (DEBUG or RUNNING_TESTS)
+        else ['brandveloura.com', 'www.brandveloura.com']
+    )
+if RUNNING_TESTS:
+    for test_host in ('testserver', 'localhost', '127.0.0.1'):
+        if test_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(test_host)
 
 # CSRF Trusted Origins for Railway HTTPS & Custom Domains (strictly scoped to own domains)
 CSRF_TRUSTED_ORIGINS = [
@@ -102,9 +126,13 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = False
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = 'Lax'
 
+# Staff/Admin Session Lifetime Hardening (30 min idle timeout, 8h absolute max)
+ADMIN_SESSION_IDLE_TIMEOUT = int(os.getenv('ADMIN_SESSION_IDLE_TIMEOUT', str(30 * 60)))
+ADMIN_SESSION_MAX_AGE = int(os.getenv('ADMIN_SESSION_MAX_AGE', str(8 * 60 * 60)))
+
 # Production Security Enhancements (Enabled when DEBUG=False and not running tests)
 if not DEBUG and not RUNNING_TESTS:
-    SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True') == 'True'
+    SECURE_SSL_REDIRECT = _env_bool('SECURE_SSL_REDIRECT', 'True')
     SECURE_REDIRECT_EXEMPT = [r'^health/?$', r'^healthz/?$']
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -114,8 +142,8 @@ if not DEBUG and not RUNNING_TESTS:
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '31536000'))
-    SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'True') == 'True'
-    SECURE_HSTS_PRELOAD = os.getenv('SECURE_HSTS_PRELOAD', 'True') == 'True'
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_bool('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'True')
+    SECURE_HSTS_PRELOAD = _env_bool('SECURE_HSTS_PRELOAD', 'True')
 
 # Upload Limits (Maximum 10MB for receipt uploads)
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
@@ -129,7 +157,7 @@ if REDIS_URL and 'test' not in sys.argv:
     _redis_options = {
         'socket_connect_timeout': _REDIS_CONNECT_TIMEOUT,
         'socket_timeout': _REDIS_SOCKET_TIMEOUT,
-        'retry_on_timeout': True,
+        'retry_on_timeout': False,
         'health_check_interval': 30,
     }
     if REDIS_URL.startswith('rediss://') and os.getenv('REDIS_SSL_CERT_REQS', '').lower() == 'none':
@@ -203,6 +231,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'store.middleware.StaffSessionTimeoutMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

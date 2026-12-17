@@ -157,13 +157,17 @@ class SecurityAndHardeningTests(TestCase):
         self.product.price_master_yer = Decimal('42000.00')
         self.product.save()
 
+        self.client.get(reverse('store:checkout'))
+        nonce = self.client.session.get('checkout_nonce')
         res = self.client.post(reverse('store:checkout'), {
+            'checkout_nonce': nonce,
             'customer_name': 'سمير اليماني',
             'customer_phone': '771122334',
             'shipping_city': self.zone_active.id,
             'shipping_address': 'صنعاء، شارع حدة',
             'payment_method': self.payment_active.id,
             'payment_currency_selected': 'YER',
+            'payment_reference_no': 'REF-LIVE-PRICE',
         })
         self.assertEqual(res.status_code, 302)
         order = Order.objects.latest('created_at')
@@ -205,13 +209,17 @@ class SecurityAndHardeningTests(TestCase):
         session.save()
 
         orders_before = Order.objects.count()
+        self.client.get(reverse('store:checkout'))
+        nonce = self.client.session.get('checkout_nonce')
         res = self.client.post(reverse('store:checkout'), {
+            'checkout_nonce': nonce,
             'customer_name': 'مشتري تجريبي',
             'customer_phone': '771122335',
             'shipping_city': self.zone_active.id,
             'shipping_address': 'صنعاء',
             'payment_method': self.payment_active.id,
             'payment_currency_selected': 'YER',
+            'payment_reference_no': 'REF-OVERSELL',
         }, follow=True)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(Order.objects.count(), orders_before)
@@ -228,34 +236,43 @@ class SecurityAndHardeningTests(TestCase):
         orders_before = Order.objects.count()
 
         # عنوان مفقود
+        self.client.get(reverse('store:checkout'))
         res_addr = self.client.post(reverse('store:checkout'), {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'أحمد',
             'customer_phone': '771234567',
             'shipping_city': self.zone_active.id,
             'shipping_address': '   ',
             'payment_method': self.payment_active.id,
+            'payment_reference_no': 'REF-ADDR',
         })
         self.assertEqual(res_addr.status_code, 302)
         self.assertEqual(Order.objects.count(), orders_before)
 
         # منطقة شحن معطلة
+        self.client.get(reverse('store:checkout'))
         res_zone = self.client.post(reverse('store:checkout'), {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'أحمد',
             'customer_phone': '771234567',
             'shipping_city': self.zone_inactive.id,
             'shipping_address': 'صنعاء، السبعين',
             'payment_method': self.payment_active.id,
+            'payment_reference_no': 'REF-ZONE',
         })
         self.assertEqual(res_zone.status_code, 302)
         self.assertEqual(Order.objects.count(), orders_before)
 
         # وسيلة دفع معطلة
+        self.client.get(reverse('store:checkout'))
         res_pay = self.client.post(reverse('store:checkout'), {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'أحمد',
             'customer_phone': '771234567',
             'shipping_city': self.zone_active.id,
             'shipping_address': 'صنعاء، السبعين',
             'payment_method': self.payment_inactive.id,
+            'payment_reference_no': 'REF-PAY',
         })
         self.assertEqual(res_pay.status_code, 302)
         self.assertEqual(Order.objects.count(), orders_before)

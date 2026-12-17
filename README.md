@@ -197,7 +197,7 @@ python manage.py test
 | `DJANGO_DEBUG` | ✅ | وضع التطوير (`True` محلياً، و `False` في الإنتاج) | `False` |
 | `DJANGO_ALLOWED_HOSTS` | ✅ | النطاقات المصرح لها بالاتصال بالمتجر | `brandveloura.com,*.railway.app` |
 | `CSRF_TRUSTED_ORIGINS` | ✅ | النطاقات الموثوقة لمنع هجمات CSRF | `https://brandveloura.com,https://*.up.railway.app` |
-| `DJANGO_ADMIN_URL` | ⚙️ | المسار السري للوحة الإدارة (يحمي من الاختراق) | `cpanel-0x110` |
+| `DJANGO_ADMIN_URL` | ⚙️ | المسار السري للوحة الإدارة (يحمي من الاختراق) | `<your-secret-admin-path>` |
 | `DATABASE_URL` | ✅ | رابط الاتصال بقاعدة بيانات PostgreSQL | `postgresql://user:pass@host:5432/db` |
 | `REDIS_URL` | ⚙️ | رابط Redis لمزامنة الكاش بين Gunicorn Workers | `redis://default:pass@redis.railway.internal:6379/0` |
 | `DJANGO_SUPERUSER_USERNAME`| ⚙️ | اسم مستخدم المدير للإنشاء التلقائي عند الإقلاع | `admin` |

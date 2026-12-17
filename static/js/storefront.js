@@ -9,6 +9,46 @@
         return (el && el.dataset.token) ? el.dataset.token : '';
     }
 
+    function bvAttachLiveCsrf(form) {
+        const token = getCsrfToken();
+        if (form && token) {
+            let input = form.querySelector('input[name="csrfmiddlewaretoken"]');
+            if (!input) {
+                input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'csrfmiddlewaretoken';
+                form.appendChild(input);
+            }
+            input.value = token;
+        }
+        return true;
+    }
+
+    function hydrateLiveCsrfForms(root) {
+        const scope = root || document;
+        const token = getCsrfToken();
+        if (!token || !scope.querySelectorAll) return;
+        scope.querySelectorAll('form.bv-live-csrf-form').forEach((form) => {
+            bvAttachLiveCsrf(form);
+        });
+    }
+
+    function sanitizeNavigationUrl(rawUrl, fallback) {
+        const defaultUrl = fallback || '/account/?tab=notifications';
+        if (!rawUrl || typeof rawUrl !== 'string') return defaultUrl;
+        const trimmed = rawUrl.trim();
+        if (!trimmed || trimmed.indexOf('\\') !== -1 || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+            return defaultUrl;
+        }
+        try {
+            const parsed = new URL(trimmed, window.location.origin);
+            if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.origin === window.location.origin) {
+                return parsed.pathname + parsed.search + parsed.hash;
+            }
+        } catch (_) {}
+        return defaultUrl;
+    }
+
     function getCurrentUserKey() {
         return (document.body && document.body.dataset.userId) ? document.body.dataset.userId : 'guest';
     }
@@ -76,8 +116,8 @@
 
         playSubtleNotificationCue();
 
-        const targetUrl = notif.url || '/account/?tab=notifications';
-        const iconUrl = notif.icon || '/static/icons/icon-192.png';
+        const targetUrl = sanitizeNavigationUrl(notif.url, '/account/?tab=notifications');
+        const iconUrl = sanitizeNavigationUrl(notif.icon, '/static/icons/icon-192.png');
 
         const card = document.createElement('div');
         card.setAttribute('role', 'status');
@@ -154,8 +194,9 @@
 
         card.addEventListener('click', function () {
             dismissCard();
-            if (targetUrl) {
-                window.location.href = targetUrl;
+            const safeDest = sanitizeNavigationUrl(targetUrl, '/account/?tab=notifications');
+            if (safeDest) {
+                window.location.href = safeDest;
             }
         });
 
@@ -218,7 +259,7 @@
                 id: `db-notif-${latestId}`,
                 title: badge.dataset.notifTitle || 'Brand Veloura',
                 body: badge.dataset.notifBody || '',
-                url: badge.dataset.notifUrl || '/account/?tab=notifications',
+                url: sanitizeNavigationUrl(badge.dataset.notifUrl, '/account/?tab=notifications'),
                 icon: '/static/icons/icon-192.png'
             };
 
@@ -768,6 +809,7 @@
 
         if (window.lucide) window.lucide.createIcons();
         bindInstallButton();
+        hydrateLiveCsrfForms(document);
         inspectNotificationBadgeForNewAlert(true);
         checkStandaloneNotificationPrompt();
 
@@ -801,6 +843,7 @@
             if (target && target.id === 'notification-badge-container') {
                 inspectNotificationBadgeForNewAlert(false);
             }
+            hydrateLiveCsrfForms(target || document);
             bindInstallButton();
         });
 
@@ -906,6 +949,8 @@
     }
 
     // Export public functions to window for inline template handlers
+    window.bvAttachLiveCsrf = bvAttachLiveCsrf;
+    window.sanitizeNavigationUrl = sanitizeNavigationUrl;
     window.syncCartBadges = syncCartBadges;
     window.showToast = showToast;
     window.showNativeTopNotification = showNativeTopNotification;

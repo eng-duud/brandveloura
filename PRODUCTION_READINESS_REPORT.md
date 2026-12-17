@@ -46,6 +46,6 @@ All automated checks were executed after the final code edit:
 |---|---|---|
 | Core Security, CSRF, Auth, RBAC & Audit Logging | **Production Ready** | All critical/high findings resolved and verified in automated regression suite (`156` tests) |
 | Redis Cache Architecture & Failover Resilience | **Production Ready** | Isolated `veloura_cat` & `veloura_sess` prefixes, stampede locking, commit-ordered invalidation, graceful outage fallback verified; run live `inspect_cache` after deploy |
-| Admin Panel Operations (`/cpanel-0x110/`) | **Production Ready** | Low-stock filter link fixed, confirmed sales metric accurate, date truncation bottleneck removed, structured audit trail enabled |
+| Admin Panel Operations (`/<SECRET_ADMIN_URL>/`) | **Production Ready** | Low-stock filter link fixed, confirmed sales metric accurate, date truncation bottleneck removed, structured audit trail enabled |
 | HTMX Storefront & Gifting Flows | **Production Ready** | Nested `innerHTML` swap bugs eliminated (`hx-swap="outerHTML"`), malformed ID validation fixed, multi-level subcategory filters verified |
 | Non-Blocking Future Hardening Roadmap | **Tracked** | (1) Move `Order.payment_receipt` to private authenticated Cloudinary delivery; (2) Migrate GET `/logout/` link to POST form; (3) Evaluate reducing `SESSION_SAVE_EVERY_REQUEST` write frequency in a future release after aligning session persistence tests |

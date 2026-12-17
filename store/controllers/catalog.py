@@ -206,11 +206,16 @@ def get_home_deferred_context(request):
 
 
 def home_deferred_content_view(request):
-    """استرجاع وعرض الأشرطة السفلية للصفحة الرئيسية مع كاشينج دجانغو فائق السرعة"""
+    """استرجاع وعرض الأشرطة السفلية للصفحة الرئيسية مع كاشينج دجانغو فائق السرعة وتقييد تجاوز الكاش بالإدارة"""
     active_currency = request.session.get('active_currency', 'YER')
     cache_key = f'bv_home_deferred_html_{active_currency}'
+    allow_nocache = bool(
+        request.GET.get('nocache')
+        and request.user.is_authenticated
+        and request.user.is_staff
+    )
 
-    if not request.GET.get('nocache'):
+    if not allow_nocache:
         cached_html = cache_get(cache_key)
         if cached_html:
             return HttpResponse(cached_html, content_type='text/html; charset=utf-8')
@@ -224,28 +229,22 @@ def home_deferred_content_view(request):
 
 def home_view(request):
     """الصفحة الرئيسية للمتجر — تفتح فورياً (Instant Paint Shell) بفضل الكاشينج والتحميل المتدرج الذكي"""
-    banners = cache.get('bv_home_banners')
+    banners = cache_get('bv_home_banners')
     if banners is None:
         banners = list(HeroBanner.objects.filter(is_active=True).order_by('display_order'))
-        try:
-            cache.set('bv_home_banners', banners, timeout=900)
-        except Exception:
-            pass
+        cache_set('bv_home_banners', banners, timeout=900)
 
-    categories = cache.get('bv_home_categories')
+    categories = cache_get('bv_home_categories')
     if categories is None:
         categories = list(Category.objects.filter(is_active=True, parent__isnull=True).order_by('display_order')[:8])
-        try:
-            cache.set('bv_home_categories', categories, timeout=900)
-        except Exception:
-            pass
+        cache_set('bv_home_categories', categories, timeout=900)
 
     context = {
         'banners': banners,
         'categories': categories,
     }
 
-    if request.GET.get('full') == '1':
+    if request.GET.get('full') == '1' and request.user.is_authenticated and request.user.is_staff:
         deferred_ctx = get_home_deferred_context(request)
         context.update(deferred_ctx)
         context['full_mode'] = True

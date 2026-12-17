@@ -1,8 +1,9 @@
+import json
 import time
 from decimal import Decimal
 
 from django.contrib import messages
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,7 +13,15 @@ from django.views.decorators.http import require_POST
 
 from ..models import GiftBundle, Product, ShippingZone, StoreSettings, UserProfile
 from ..cache_service import cache_delete, cache_get_or_set_safe
-from .helpers import _is_htmx_partial, _parse_int_id, _yer_to_sar
+from .helpers import (
+    _get_wrapping_fee,
+    _is_htmx_partial,
+    _live_cart_item_price,
+    _parse_int_id,
+    _resolve_cart_pricing,
+    _resolve_product_unit_price,
+    _yer_to_sar,
+)
 
 
 def sync_cart_to_profile(request):
@@ -38,6 +47,7 @@ def check_and_expire_cart(request):
     cart = request.session.get('cart', {})
     if not cart:
         request.session.pop('cart_expires_at', None)
+        request.session.pop('gift_data', None)
         return False
 
     expires_at = request.session.get('cart_expires_at')
@@ -48,7 +58,7 @@ def check_and_expire_cart(request):
         request.session.modified = True
         return False
 
-    if now_ts > expires_at:
+    if now_ts >= expires_at:
         request.session['cart'] = {}
         request.session.pop('cart_expires_at', None)
         request.session.pop('gift_data', None)
@@ -160,6 +170,7 @@ def merge_and_restore_user_cart(request, user):
             refresh_cart_reservation(request)
         else:
             request.session.pop('cart_expires_at', None)
+            request.session.pop('gift_data', None)
         return merged
     except Exception:
         return request.session.get('cart', {})
@@ -169,7 +180,10 @@ def merge_and_restore_user_cart(request, user):
 def cart_add(request):
     """إضافة منتج للسلة لحظياً عبر HTMX مع فحص المخزون ودعم درجتي الأصلي والماستر"""
     check_and_expire_cart(request)
-    product_id = request.POST.get('product_id')
+    product_id = _parse_int_id(request.POST.get('product_id'))
+    if not product_id:
+        return JsonResponse({'error': 'معرف المنتج غير صالح'}, status=400)
+
     try:
         quantity = int(request.POST.get('quantity', 1))
         if quantity <= 0:
@@ -177,8 +191,10 @@ def cart_add(request):
     except (ValueError, TypeError):
         quantity = 1
 
-    variant_info = request.POST.get('variant_info', '').strip()
-    grade = request.POST.get('grade', '').strip()
+    variant_info = request.POST.get('variant_info', '').strip()[:120]
+    grade = request.POST.get('grade', '').strip().lower()
+    if grade not in ('original', 'master', ''):
+        grade = ''
 
     product = get_object_or_404(Product, id=product_id, is_active=True)
 
@@ -190,16 +206,16 @@ def cart_add(request):
         return response
 
     grade_label = ''
-    unit_price = float(product.price_yer)
-
     if product.has_grades:
         if grade == 'master' and product.price_master_yer:
-            unit_price = float(product.price_master_yer)
             grade_label = 'ماستر (طبق الأصل)'
         elif (grade == 'original' or not grade) and product.price_original_yer:
-            unit_price = float(product.price_original_yer)
             grade_label = 'أصلي 100%'
             grade = 'original'
+    else:
+        grade = ''
+
+    unit_price = float(_resolve_product_unit_price(product, grade))
 
     parts = [p for p in [grade_label, variant_info] if p]
     combined_variant = ' | '.join(parts)
@@ -298,6 +314,7 @@ def cart_update_quantity(request):
         refresh_cart_reservation(request)
     else:
         request.session.pop('cart_expires_at', None)
+        request.session.pop('gift_data', None)
 
     return _render_cart_response(request)
 
@@ -317,27 +334,32 @@ def cart_remove_item(request):
             refresh_cart_reservation(request)
         else:
             request.session.pop('cart_expires_at', None)
+            request.session.pop('gift_data', None)
 
     return _render_cart_response(request)
 
 
 def _build_cart_context(request):
-    """دالة مساعدة مشتركة لحساب عناصر السلة والإجماليات لكل من العرض الكامل والجزئي"""
+    """دالة مساعدة مشتركة لحساب عناصر السلة والإجماليات من الأسعار الحية بقاعدة البيانات"""
     cart = request.session.get('cart', {})
     settings = StoreSettings.get_settings()
     yer_per_sar = settings.yer_per_sar or Decimal('530.00')
+    products_map, bundles_map, _ = _resolve_cart_pricing(cart)
 
     items = []
     subtotal_yer = Decimal('0.00')
 
     for key, data in cart.items():
-        qty = data.get('quantity', 1)
-        price_yer = Decimal(str(data.get('price_yer', 0)))
+        qty = max(1, int(data.get('quantity', 1)))
+        price_yer, _ = _live_cart_item_price(data, products_map, bundles_map)
         line_total_yer = price_yer * qty
         subtotal_yer += line_total_yer
 
         items.append({
             'key': key,
+            'hx_vals_decrease': json.dumps({'item_key': key, 'action': 'decrease'}, ensure_ascii=False),
+            'hx_vals_increase': json.dumps({'item_key': key, 'action': 'increase'}, ensure_ascii=False),
+            'hx_vals_remove': json.dumps({'item_key': key}, ensure_ascii=False),
             'product_id': data.get('product_id'),
             'name': data.get('name'),
             'brand': data.get('brand'),
@@ -438,10 +460,20 @@ def get_shipping_fee(request):
             delivery_time = zone.estimated_delivery_time
 
     settings = StoreSettings.get_settings()
-    gift_wrapping_fee = settings.gift_wrapping_fee_yer if is_gift_wrapping else Decimal('0.00')
-
     cart = request.session.get('cart', {})
-    subtotal_yer = sum(Decimal(str(item.get('price_yer', 0))) * item.get('quantity', 1) for item in cart.values())
+    products_map, bundles_map, has_free_bundle_packaging = _resolve_cart_pricing(cart)
+
+    if is_gift_wrapping and not has_free_bundle_packaging:
+        gift_wrapping_fee = _get_wrapping_fee(settings)
+    else:
+        gift_wrapping_fee = Decimal('0.00')
+
+    subtotal_yer = Decimal('0.00')
+    for item in cart.values():
+        qty = max(1, int(item.get('quantity', 1)))
+        live_price, _ = _live_cart_item_price(item, products_map, bundles_map)
+        subtotal_yer += live_price * qty
+
     total_yer = subtotal_yer + shipping_fee + gift_wrapping_fee
 
     yer_per_sar = settings.yer_per_sar or Decimal('530.00')
@@ -452,6 +484,7 @@ def get_shipping_fee(request):
         'delivery_time': delivery_time,
         'subtotal_yer': subtotal_yer,
         'gift_wrapping_fee': gift_wrapping_fee,
+        'has_free_bundle_packaging': has_free_bundle_packaging,
         'is_luxury_gift_wrapping': is_gift_wrapping,
         'total_yer': total_yer,
         'total_sar': total_sar,

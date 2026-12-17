@@ -9,8 +9,8 @@ from django.core.cache import cache
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
-from ..models import UserProfile
-from ..cache_service import cache_get, cache_set
+from ..models import GiftBundle, Product, UserProfile
+from ..cache_service import _cache_get_with_status, cache_get, cache_set
 
 logger = logging.getLogger(__name__)
 audit_logger = logging.getLogger('store.admin_audit')
@@ -47,6 +47,80 @@ def _yer_to_sar(amount_yer, yer_per_sar):
     if not yer_per_sar:
         return 0
     return int(math.ceil(Decimal(str(amount_yer)) / Decimal(str(yer_per_sar))))
+
+
+def _get_wrapping_fee(settings_obj):
+    """استرجاع رسوم التغليف بدقة مع احترام القيمة الصفرية الصريحة (0.00)"""
+    fee = getattr(settings_obj, 'gift_wrapping_fee_yer', None)
+    if fee is None:
+        return Decimal('2000.00')
+    return Decimal(str(fee))
+
+
+def _resolve_product_unit_price(product, grade=''):
+    """حساب سعر الوحدة الحي للمنتج مع التحقق الإلزامي من تفعيل الدرجات (has_grades)"""
+    if product.has_grades:
+        if grade == 'master' and product.price_master_yer:
+            return product.price_master_yer
+        if (grade == 'original' or not grade) and product.price_original_yer:
+            return product.price_original_yer
+    return product.price_yer or Decimal('0.00')
+
+
+def _resolve_cart_pricing(cart):
+    """
+    جلب الأسعار الحية من قاعدة البيانات لجميع عناصر السلة (منتجات وباقات)
+    مع اكتشاف ما إذا كانت السلة تتضمن باقة جاهزة شاملة للتغليف الملكي مجاناً.
+    """
+    prod_ids = {
+        v.get('product_id') for v in (cart or {}).values()
+        if not v.get('is_bundle') and v.get('product_id')
+    }
+    bundle_ids = {
+        (v.get('bundle_id') or v.get('product_id')) for v in (cart or {}).values()
+        if v.get('is_bundle') and (v.get('bundle_id') or v.get('product_id'))
+    }
+    products_map = {
+        p.id: p for p in Product.objects.filter(id__in=prod_ids, is_active=True)
+    } if prod_ids else {}
+    bundles_map = {
+        b.id: b for b in GiftBundle.objects.filter(id__in=bundle_ids, is_active=True)
+    } if bundle_ids else {}
+
+    has_free_bundle_packaging = any(
+        bool(b.includes_luxury_packaging) for b in bundles_map.values()
+    )
+    return products_map, bundles_map, has_free_bundle_packaging
+
+
+def _live_cart_item_price(item_data, products_map, bundles_map):
+    """إرجاع (السعر الحي, هل العنصر نشط ومتوفر في قاعدة البيانات)"""
+    if item_data.get('is_bundle'):
+        b_id = item_data.get('bundle_id') or item_data.get('product_id')
+        b_obj = bundles_map.get(b_id)
+        if b_obj:
+            return b_obj.price_yer, True
+        return Decimal(str(item_data.get('price_yer', 0))), False
+
+    p_id = item_data.get('product_id')
+    p_obj = products_map.get(p_id)
+    if not p_obj:
+        return Decimal(str(item_data.get('price_yer', 0))), False
+    return _resolve_product_unit_price(p_obj, item_data.get('grade', '')), True
+
+
+def _canonical_login_identifier(identifier):
+    """توحيد معرف تسجيل الدخول (هاتف/بريد/اسم مستخدم) لمنع تجاوز Rate Limit بصيغ مختلفة لنفس الرقم"""
+    raw = str(identifier or '').strip()
+    if not raw:
+        return ''
+    if '@' in raw:
+        return raw.lower()
+    if re.fullmatch(r'[\d\s\+\-\(\)\.]+', raw):
+        norm = _normalize_phone(raw)
+        if len(norm) >= 8:
+            return f"phone:{norm}"
+    return raw.lower()
 
 
 def _normalize_phone(phone_str):
@@ -94,13 +168,18 @@ def _get_client_ip(request):
 
 
 def _bump_rate_limit(key, timeout=600):
-    """زيادة عداد الحماية ذرياً في الكاش دون إعادة تصفير المهلة مع كل محاولة"""
-    if cache_get(key) is None:
+    """زيادة عداد الحماية ذرياً في الكاش دون إعادة تصفير المهلة مع كل محاولة، مع تدهور آمن عند عطل Redis"""
+    existing, had_err = _cache_get_with_status(key)
+    if had_err:
+        return None
+    if existing is None:
         try:
             if cache.add(key, 1, timeout=timeout):
                 return 1
+            if getattr(cache, 'last_op_failed', False):
+                return None
         except Exception:
-            pass
+            return None
     try:
         return cache.incr(key)
     except ValueError:

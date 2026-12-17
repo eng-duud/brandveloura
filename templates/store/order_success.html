@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}تم استلام طلبك بنجاح | {{ order.order_number }} — {{ store_settings.store_name }}{% endblock %}
 
@@ -50,9 +51,10 @@
                 </span>
             </div>
 
+            {% if is_order_owner %}
             <div class="flex items-center justify-between">
-                <span class="text-slate-500 font-medium">المدينة{% if is_order_owner %} والعنوان{% endif %}:</span>
-                <span class="font-bold text-slate-900">{{ order.shipping_city }}{% if is_order_owner %} — {{ order.shipping_address }}{% endif %}</span>
+                <span class="text-slate-500 font-medium">المدينة والعنوان:</span>
+                <span class="font-bold text-slate-900">{{ order.shipping_city }} — {{ order.shipping_address }}</span>
             </div>
 
             <div class="flex items-center justify-between">
@@ -60,7 +62,7 @@
                 <span class="font-bold text-slate-900">{{ order.payment_method_name }}</span>
             </div>
 
-            {% if is_order_owner and order.payment_reference_no %}
+            {% if order.payment_reference_no %}
             <div class="flex items-center justify-between">
                 <span class="text-slate-500 font-medium">رقم الحوالة / الإشعار:</span>
                 <span class="font-mono font-bold text-slate-900 font-num">{{ order.payment_reference_no }}</span>
@@ -68,7 +70,7 @@
             {% endif %}
 
             <!-- Gift Order Details Card (if applicable & authorized) -->
-            {% if order.is_gift and is_order_owner %}
+            {% if order.is_gift %}
             <div class="p-5 rounded-2xl bg-white border border-pink-200 space-y-3 text-right shadow-2xs">
                 <div class="flex items-center justify-between text-xs font-bold text-slate-900 pb-2 border-b border-pink-100">
                     <span class="flex items-center gap-1.5">
@@ -116,11 +118,14 @@
                             </div>
                         </div>
 
-                        <!-- أزرار مشاركة ومعاينة ونسخ البطاقة -->
+                        <!-- أزرار مشاركة ومعاينة ونسخ البطاقة (آمنة عبر data-* بدون حقن JS) -->
                         <div class="flex flex-wrap items-center gap-2">
                             <button 
-                                type="button" 
-                                onclick="shareGiftCard('{{ order.order_number }}', '{{ order.gift_card_recipient|default:order.recipient_name }}', '{{ gift_slip_url }}')"
+                                type="button"
+                                data-order-number="{{ order.order_number }}"
+                                data-recipient-name="{{ order.gift_card_recipient|default:order.recipient_name }}"
+                                data-slip-url="{{ gift_slip_url }}"
+                                onclick="shareGiftCardFromEl(this)"
                                 class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
                             >
                                 <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
@@ -138,8 +143,9 @@
                             </a>
 
                             <button 
-                                type="button" 
-                                onclick="copyGiftLink('{{ gift_slip_url }}')" 
+                                type="button"
+                                data-slip-url="{{ gift_slip_url }}"
+                                onclick="copyGiftLink(this.dataset.slipUrl)" 
                                 class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-pink-200 text-slate-700 text-xs font-bold transition shadow-2xs cursor-pointer"
                                 title="نسخ الرابط"
                             >
@@ -187,7 +193,6 @@
                 </div>
             </div>
 
-            {% if is_order_owner %}
             <!-- معاينة الفاتورة -->
             <div class="pt-3 border-t border-pink-100 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-pink-100 shadow-2xs">
                 <div class="flex items-center gap-2.5">
@@ -207,6 +212,16 @@
                     <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
                     <span>معاينة الفاتورة</span>
                 </button>
+            </div>
+            {% else %}
+            <div class="p-4 rounded-xl bg-white border border-pink-200 text-center space-y-2">
+                <p class="text-xs font-bold text-slate-800">لحماية خصوصيتك، تم إخفاء تفاصيل المنتجات والمبالغ والعنوان.</p>
+                <p class="text-[11px] text-slate-500">إذا كنت صاحب هذا الطلب، يرجى تسجيل الدخول بحسابك أو التواصل مع خدمة العملاء عبر واتساب.</p>
+                {% if not user.is_authenticated %}
+                <a href="{% url 'store:login' %}?next={{ request.path|urlencode }}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs transition mt-1">
+                    <span>تسجيل الدخول لعرض الفاتورة</span>
+                </a>
+                {% endif %}
             </div>
             {% endif %}
         </div>
@@ -234,6 +249,7 @@
     </div>
 </div>
 
+{% if is_order_owner %}
 <!-- Invoice Preview Modal (3 Controls Only: Save PNG, Share, Close) -->
 <div id="invoice-modal-backdrop" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-5">
     <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
@@ -291,6 +307,7 @@
         </div>
     </div>
 </div>
+{% endif %}
 
 <script>
     function openInvoiceModal() {
@@ -320,7 +337,7 @@
         if (_html2canvasPromise) return _html2canvasPromise;
         _html2canvasPromise = new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+            s.src = "{% static 'vendor/html2canvas.min.js' %}";
             s.onload = () => resolve(window.html2canvas);
             s.onerror = () => { _html2canvasPromise = null; reject(new Error('Failed to load html2canvas')); };
             document.head.appendChild(s);
@@ -350,7 +367,7 @@
 
             const dataUrl = canvas.toDataURL('image/png');
             const link = document.createElement('a');
-            link.download = `فاتورة-${'{{ order.order_number }}'}.png`;
+            link.download = `فاتورة-${'{{ order.order_number|escapejs }}'}.png`;
             link.href = dataUrl;
             link.click();
 
@@ -386,19 +403,20 @@
             });
 
             const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-            const file = new File([blob], `فاتورة-${'{{ order.order_number }}'}.png`, { type: 'image/png' });
+            const orderNo = '{{ order.order_number|escapejs }}';
+            const file = new File([blob], `فاتورة-${orderNo}.png`, { type: 'image/png' });
 
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
                 await navigator.share({
-                    title: `فاتورة مبيعات #${'{{ order.order_number }}'}`,
-                    text: `فاتورة مبيعات طلب #${'{{ order.order_number }}'} من Brand Veloura`,
+                    title: `فاتورة مبيعات #${orderNo}`,
+                    text: `فاتورة مبيعات طلب #${orderNo} من Brand Veloura`,
                     files: [file]
                 });
                 return;
             }
 
             downloadModalInvoicePNG();
-            copyGiftLink('{{ order.order_number }}');
+            copyOrderReference(orderNo);
 
         } catch (err) {
             if (err.name !== 'AbortError') {
@@ -411,7 +429,7 @@
     async function uploadInvoiceToCloudinary(base64Data) {
         try {
             const csrfToken = document.getElementById('bv-csrf-token')?.dataset.token || '{{ csrf_token }}';
-            await fetch('/api/order/{{ order.order_number }}/save-invoice-image/', {
+            await fetch('/api/order/{{ order.order_number|escapejs }}/save-invoice-image/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -424,7 +442,17 @@
         }
     }
 
+    function shareGiftCardFromEl(el) {
+        if (!el || !el.dataset) return;
+        shareGiftCard(
+            el.dataset.orderNumber || '',
+            el.dataset.recipientName || '',
+            el.dataset.slipUrl || ''
+        );
+    }
+
     async function shareGiftCard(orderNumber, recipientName, slipUrl) {
+        if (!slipUrl) return;
         const fullUrl = slipUrl.startsWith('http') ? slipUrl : window.location.origin + slipUrl;
         const shareTitle = `بطاقة إهداء إلى ${recipientName}`;
         const shareText = `مرحباً ${recipientName}، تم إرسال هدية خاصة لك من Brand Veloura 🎁\nيمكنك الاطلاع على تفاصيل بطاقة الإهداء عبر الرابط:\n${fullUrl}`;
@@ -451,12 +479,24 @@
     }
 
     function copyGiftLink(url) {
+        if (!url) return;
         const fullUrl = url.startsWith('http') ? url : window.location.origin + url;
         navigator.clipboard.writeText(fullUrl).then(() => {
             alert('تم نسخ رابط بطاقة الإهداء بنجاح!');
         }).catch(() => {
             prompt('انسخ الرابط:', fullUrl);
         });
+    }
+
+    function copyOrderReference(orderNumber) {
+        if (!orderNumber) return;
+        if (navigator.clipboard) {
+            navigator.clipboard.writeText(orderNumber).then(() => {
+                if (typeof showToast === 'function') {
+                    showToast('تم حفظ الفاتورة ونسخ رقم الطلب بنجاح', 'success');
+                }
+            }).catch(() => {});
+        }
     }
 </script>
 {% endblock %}

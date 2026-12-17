@@ -22,14 +22,122 @@ _LAST_ERROR_LOG_TS = {}
 _ERROR_LOG_COOLDOWN_SEC = 60.0
 _HANDLED_ERRORS = (RedisError, OSError, TimeoutError, ConnectionError)
 
+# Circuit Breaker configuration (thread-safe, shared per cache bucket within worker process)
+_CB_LOCK = threading.Lock()
+_CB_STATE = {}
+_CB_FAILURE_THRESHOLD = 2
+_CB_COOLDOWN_SEC = 20.0
+_THREAD_LOCAL = threading.local()
+
 
 def _record_metric(bucket, key, amount=1):
     with _METRICS_LOCK:
         entry = _METRICS.setdefault(
             bucket,
-            {'hits': 0, 'misses': 0, 'sets': 0, 'deletes': 0, 'errors': 0},
+            {
+                'hits': 0,
+                'misses': 0,
+                'sets': 0,
+                'deletes': 0,
+                'errors': 0,
+                'circuit_opens': 0,
+                'short_circuits': 0,
+            },
         )
         entry[key] = entry.get(key, 0) + amount
+
+
+def _cb_is_open(bucket):
+    now = time.monotonic()
+    with _CB_LOCK:
+        state = _CB_STATE.get(bucket)
+        if not state:
+            return False
+        if state['open_until'] > now:
+            return True
+        if state['open_until'] > 0.0 and state['half_open_probe']:
+            return True
+        return False
+
+
+def _cb_allow_request(bucket):
+    now = time.monotonic()
+    with _CB_LOCK:
+        state = _CB_STATE.get(bucket)
+        if not state or state['open_until'] <= 0.0:
+            return True
+        if now < state['open_until']:
+            return False
+        if state['half_open_probe']:
+            return False
+        # Half-open: allow exactly one probe request through to test Redis recovery
+        state['half_open_probe'] = True
+        return True
+
+
+def _cb_record_success(bucket):
+    with _CB_LOCK:
+        state = _CB_STATE.get(bucket)
+        if state:
+            state['consecutive_failures'] = 0
+            state['open_until'] = 0.0
+            state['half_open_probe'] = False
+
+
+def _cb_record_failure(bucket):
+    tripped = False
+    with _CB_LOCK:
+        state = _CB_STATE.setdefault(
+            bucket,
+            {'consecutive_failures': 0, 'open_until': 0.0, 'half_open_probe': False},
+        )
+        was_half_open = state['half_open_probe']
+        state['half_open_probe'] = False
+        state['consecutive_failures'] += 1
+        if was_half_open or state['consecutive_failures'] >= _CB_FAILURE_THRESHOLD:
+            state['open_until'] = time.monotonic() + _CB_COOLDOWN_SEC
+            tripped = True
+    if tripped:
+        _record_metric(bucket, 'circuit_opens')
+        logger.warning(
+            "[REDIS_CIRCUIT_OPEN] cache_bucket=%s cooldown_sec=%.1f — short-circuiting Redis calls to protect worker threads.",
+            bucket,
+            _CB_COOLDOWN_SEC,
+        )
+
+
+def get_circuit_breaker_state(bucket=None):
+    """Return a thread-safe snapshot of circuit breaker status."""
+    now = time.monotonic()
+    with _CB_LOCK:
+        if bucket is not None:
+            st = _CB_STATE.get(bucket)
+            if not st:
+                return {'state': 'closed', 'consecutive_failures': 0, 'cooldown_remaining_sec': 0.0}
+            remaining = max(0.0, st['open_until'] - now)
+            cb_state = 'open' if remaining > 0 else ('half_open' if st['half_open_probe'] else 'closed')
+            return {
+                'state': cb_state,
+                'consecutive_failures': st['consecutive_failures'],
+                'cooldown_remaining_sec': round(remaining, 2),
+            }
+        out = {}
+        for b, st in _CB_STATE.items():
+            remaining = max(0.0, st['open_until'] - now)
+            cb_state = 'open' if remaining > 0 else ('half_open' if st['half_open_probe'] else 'closed')
+            out[b] = {
+                'state': cb_state,
+                'consecutive_failures': st['consecutive_failures'],
+                'cooldown_remaining_sec': round(remaining, 2),
+            }
+        return out
+
+
+def reset_circuit_breakers():
+    """Reset in-process circuit breaker state (intended for isolated unit tests)."""
+    with _CB_LOCK:
+        _CB_STATE.clear()
+    _THREAD_LOCAL.last_op_failed = False
 
 
 def _log_degraded_once(bucket, operation, exc):
@@ -57,30 +165,56 @@ def get_backend_metrics():
 
 
 def reset_backend_metrics():
-    """Reset in-process counters (intended for isolated benchmarks and tests)."""
+    """Reset in-process counters and circuit breakers (intended for isolated benchmarks and tests)."""
     with _METRICS_LOCK:
         _METRICS.clear()
+    reset_circuit_breakers()
 
 
 class ResilientRedisCache(RedisCache):
-    """Django built-in RedisCache hardened with graceful failover, metrics, and scoped clear()."""
+    """Django built-in RedisCache hardened with circuit breaker, graceful failover, metrics, and scoped clear()."""
 
     def _bucket(self):
         return self.key_prefix or 'default'
 
+    @property
+    def last_op_failed(self):
+        return bool(getattr(_THREAD_LOCAL, 'last_op_failed', False))
+
+    def is_circuit_open(self):
+        return _cb_is_open(self._bucket())
+
+    def _begin_op(self):
+        _THREAD_LOCAL.last_op_failed = False
+        bucket = self._bucket()
+        if not _cb_allow_request(bucket):
+            _THREAD_LOCAL.last_op_failed = True
+            _record_metric(bucket, 'short_circuits')
+            return False
+        return True
+
+    def _succeed(self):
+        _THREAD_LOCAL.last_op_failed = False
+        _cb_record_success(self._bucket())
+
     def _fail(self, operation, exc, fallback=None):
         bucket = self._bucket()
+        _THREAD_LOCAL.last_op_failed = True
         _record_metric(bucket, 'errors')
+        _cb_record_failure(bucket)
         _log_degraded_once(bucket, operation, exc)
         return fallback
 
     def add(self, key, value, timeout=None, version=None):
         bucket = self._bucket()
+        if not self._begin_op():
+            return False
         try:
             kwargs = {'version': version}
             if timeout is not None:
                 kwargs['timeout'] = timeout
             added = super().add(key, value, **kwargs)
+            self._succeed()
             if added:
                 _record_metric(bucket, 'sets')
             return added
@@ -89,9 +223,12 @@ class ResilientRedisCache(RedisCache):
 
     def get(self, key, default=None, version=None):
         bucket = self._bucket()
+        if not self._begin_op():
+            return default
         sentinel = object()
         try:
             val = super().get(key, default=sentinel, version=version)
+            self._succeed()
             if val is sentinel:
                 _record_metric(bucket, 'misses')
                 return default
@@ -102,28 +239,38 @@ class ResilientRedisCache(RedisCache):
 
     def set(self, key, value, timeout=None, version=None):
         bucket = self._bucket()
+        if not self._begin_op():
+            return
         try:
             kwargs = {'version': version}
             if timeout is not None:
                 kwargs['timeout'] = timeout
             super().set(key, value, **kwargs)
+            self._succeed()
             _record_metric(bucket, 'sets')
         except _HANDLED_ERRORS as exc:
             self._fail('set', exc)
 
     def touch(self, key, timeout=None, version=None):
+        if not self._begin_op():
+            return False
         try:
             kwargs = {'version': version}
             if timeout is not None:
                 kwargs['timeout'] = timeout
-            return super().touch(key, **kwargs)
+            res = super().touch(key, **kwargs)
+            self._succeed()
+            return res
         except _HANDLED_ERRORS as exc:
             return self._fail('touch', exc, fallback=False)
 
     def delete(self, key, version=None):
         bucket = self._bucket()
+        if not self._begin_op():
+            return False
         try:
             deleted = super().delete(key, version=version)
+            self._succeed()
             _record_metric(bucket, 'deletes')
             return deleted
         except _HANDLED_ERRORS as exc:
@@ -134,8 +281,11 @@ class ResilientRedisCache(RedisCache):
         key_list = list(keys)
         if not key_list:
             return {}
+        if not self._begin_op():
+            return {}
         try:
             res = super().get_many(key_list, version=version)
+            self._succeed()
             hits = len(res)
             misses = max(0, len(key_list) - hits)
             if hits:
@@ -147,24 +297,38 @@ class ResilientRedisCache(RedisCache):
             return self._fail('get_many', exc, fallback={})
 
     def has_key(self, key, version=None):
+        if not self._begin_op():
+            return False
         try:
-            return super().has_key(key, version=version)
+            res = super().has_key(key, version=version)
+            self._succeed()
+            return res
         except _HANDLED_ERRORS as exc:
             return self._fail('has_key', exc, fallback=False)
 
     def incr(self, key, delta=1, version=None):
+        if not self._begin_op():
+            return None
         try:
-            return super().incr(key, delta=delta, version=version)
+            res = super().incr(key, delta=delta, version=version)
+            self._succeed()
+            return res
+        except ValueError:
+            self._succeed()
+            raise
         except _HANDLED_ERRORS as exc:
             return self._fail('incr', exc, fallback=None)
 
     def set_many(self, data, timeout=None, version=None):
         bucket = self._bucket()
+        if not self._begin_op():
+            return list(data.keys())
         try:
             kwargs = {'version': version}
             if timeout is not None:
                 kwargs['timeout'] = timeout
             failed = super().set_many(data, **kwargs)
+            self._succeed()
             _record_metric(bucket, 'sets', len(data))
             return failed
         except _HANDLED_ERRORS as exc:
@@ -176,8 +340,11 @@ class ResilientRedisCache(RedisCache):
         key_list = list(keys)
         if not key_list:
             return
+        if not self._begin_op():
+            return
         try:
             super().delete_many(key_list, version=version)
+            self._succeed()
             _record_metric(bucket, 'deletes', len(key_list))
         except _HANDLED_ERRORS as exc:
             self._fail('delete_many', exc)
@@ -185,9 +352,13 @@ class ResilientRedisCache(RedisCache):
     def clear(self):
         """Scope clear() to this alias's key_prefix via non-blocking SCAN so sessions are never wiped."""
         bucket = self._bucket()
+        if not self._begin_op():
+            return False
         try:
             if not self.key_prefix:
-                return super().clear()
+                res = super().clear()
+                self._succeed()
+                return res
             client = self._cache.get_client(None, write=True)
             pattern = f"{self.key_prefix}:*"
             batch = []
@@ -204,6 +375,7 @@ class ResilientRedisCache(RedisCache):
                     client.unlink(*batch)
                 except Exception:
                     client.delete(*batch)
+            self._succeed()
             _record_metric(bucket, 'deletes')
             return True
         except _HANDLED_ERRORS as exc:
@@ -236,6 +408,7 @@ def inspect_redis_health(alias='default'):
         'keyspace_misses': None,
         'redis_hit_ratio': None,
         'in_process_metrics': get_backend_metrics().get(cfg.get('KEY_PREFIX') or alias, {}),
+        'circuit_breaker': get_circuit_breaker_state(cfg.get('KEY_PREFIX') or alias),
     }
 
     backend_obj = caches[alias]

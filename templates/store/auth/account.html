@@ -300,8 +300,11 @@
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                         <button 
-                            type="button" 
-                            onclick="shareGiftCard('{{ order.order_number }}', '{{ order.gift_card_recipient|default:order.recipient_name }}', '{% url 'store:gift_slip' order_number=order.order_number %}')"
+                            type="button"
+                            data-order-number="{{ order.order_number }}"
+                            data-recipient-name="{{ order.gift_card_recipient|default:order.recipient_name }}"
+                            data-slip-url="{% url 'store:gift_slip' order_number=order.order_number %}"
+                            onclick="shareGiftCardFromEl(this)"
                             class="px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                         >
                             <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
@@ -699,7 +702,7 @@
         if (_acctHtml2CanvasPromise) return _acctHtml2CanvasPromise;
         _acctHtml2CanvasPromise = new Promise((resolve, reject) => {
             const s = document.createElement('script');
-            s.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+            s.src = "{% static 'vendor/html2canvas.min.js' %}";
             s.onload = () => resolve(window.html2canvas);
             s.onerror = () => { _acctHtml2CanvasPromise = null; reject(new Error('Failed to load html2canvas')); };
             document.head.appendChild(s);
@@ -807,7 +810,16 @@
         }
     }
 
-    // Web Share API for Gift Orders
+    // Web Share API for Gift Orders (read safely from data-* attributes)
+    function shareGiftCardFromEl(el) {
+        if (!el || !el.dataset) return;
+        shareGiftCard(
+            el.dataset.orderNumber || '',
+            el.dataset.recipientName || '',
+            el.dataset.slipUrl || ''
+        );
+    }
+
     async function shareGiftCard(orderNumber, recipientName, slipUrl) {
         const fullUrl = slipUrl.startsWith('http') ? slipUrl : window.location.origin + slipUrl;
         const shareTitle = `بطاقة إهداء إلى ${recipientName}`;

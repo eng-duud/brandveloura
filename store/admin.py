@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.contrib import admin
 from django.utils.html import format_html, mark_safe
 from django.db.models import Count, Q, Sum
-from django.urls import reverse
+from django.urls import path, reverse
 from django.contrib.auth.models import Group, User
 from django.contrib.auth.admin import UserAdmin as DefaultUserAdmin
 
@@ -44,6 +44,7 @@ admin.site.site_title = "Brand Veloura الإدارة"
 admin.site.index_title = "لوحة التحكم — إدارة العطور، الساعات، ومستحضرات التجميل"
 
 from .models import (
+    _is_safe_navigation_url,
     StoreSettings, PaymentAccount, ShippingZone, 
     Category, Brand, Product, ProductImage, 
     GiftBundle, GiftBundleItem,
@@ -139,7 +140,43 @@ class SimplifiedUserAdmin(DefaultUserAdmin):
             return mark_safe('<span style="background: #0284c7; color: #fff; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold;">مشرف متجر</span>')
         return mark_safe('<span style="color: #64748b; font-size: 11px;">عميل مسجل</span>')
 
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.is_superuser and not request.user.is_superuser:
+            return False
+        return super().has_change_permission(request, obj=obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.is_superuser and not request.user.is_superuser:
+            return False
+        return super().has_delete_permission(request, obj=obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        ro = list(super().get_readonly_fields(request, obj=obj))
+        if not request.user.is_superuser:
+            for field_name in ('is_staff', 'is_superuser'):
+                if field_name not in ro:
+                    ro.append(field_name)
+        return tuple(ro)
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj=obj, **kwargs)
+        if not request.user.is_superuser:
+            for field_name in ('is_staff', 'is_superuser', 'user_permissions', 'groups'):
+                if field_name in form.base_fields:
+                    form.base_fields[field_name].disabled = True
+        return form
+
     def save_model(self, request, obj, form, change):
+        # حماية صارمة ضد تصعيد الصلاحيات: يمنع أي مشرف غير Superuser من تعديل is_staff أو is_superuser
+        if not request.user.is_superuser:
+            if change and obj.pk:
+                orig = User.objects.filter(pk=obj.pk).values('is_staff', 'is_superuser').first()
+                if orig:
+                    obj.is_staff = orig['is_staff']
+                    obj.is_superuser = orig['is_superuser']
+            else:
+                obj.is_staff = False
+                obj.is_superuser = False
         super().save_model(request, obj, form, change)
         if not change or any(f in form.changed_data for f in ('is_staff', 'is_superuser', 'is_active')):
             _log_admin_audit(
@@ -930,6 +967,41 @@ class OrderAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('user', 'payment_method').prefetch_related('items')
 
+    def has_delete_permission(self, request, obj=None):
+        """منع الحذف المادي للطلبات حفاظاً على سلامة المخزون والسجلات المحاسبية — استخدم الإلغاء بدلاً من الحذف"""
+        return False
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop('delete_selected', None)
+        return actions
+
+    def get_urls(self):
+        from .controllers.checkout import (
+            admin_print_gift_card,
+            admin_print_invoice,
+            admin_print_recipient_slip,
+        )
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                '<int:order_id>/print-gift-card/',
+                self.admin_site.admin_view(admin_print_gift_card),
+                name='store_order_print_gift_card',
+            ),
+            path(
+                '<int:order_id>/print-recipient-slip/',
+                self.admin_site.admin_view(admin_print_recipient_slip),
+                name='store_order_print_recipient_slip',
+            ),
+            path(
+                '<int:order_id>/print-invoice/',
+                self.admin_site.admin_view(admin_print_invoice),
+                name='store_order_print_invoice',
+            ),
+        ]
+        return custom_urls + urls
+
 
     fieldsets = (
         ('حالة الطلب وسند التحويل المرفوع', {
@@ -971,8 +1043,8 @@ class OrderAdmin(admin.ModelAdmin):
     def gift_print_actions(self, obj):
         if not obj or not obj.id:
             return '—'
-        card_url = reverse('store:admin_print_gift_card', kwargs={'order_id': obj.id})
-        slip_url = reverse('store:admin_print_recipient_slip', kwargs={'order_id': obj.id})
+        card_url = reverse('admin:store_order_print_gift_card', kwargs={'order_id': obj.id})
+        slip_url = reverse('admin:store_order_print_recipient_slip', kwargs={'order_id': obj.id})
         return format_html(
             '<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0;">'
             '<a href="{}" target="_blank" style="background: linear-gradient(135deg, #e83ab8 0%, #be185d 100%); color: white; padding: 7px 16px; border-radius: 8px; font-size: 12px; font-weight: bold; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(232,58,184,0.3);">'
@@ -989,7 +1061,7 @@ class OrderAdmin(admin.ModelAdmin):
     def invoice_print_actions(self, obj):
         if not obj or not obj.id:
             return '—'
-        invoice_url = reverse('store:admin_print_invoice', kwargs={'order_id': obj.id})
+        invoice_url = reverse('admin:store_order_print_invoice', kwargs={'order_id': obj.id})
         cloud_link = ''
         if obj.invoice_image:
             cloud_link = format_html(
@@ -1424,7 +1496,7 @@ class NotificationAdmin(admin.ModelAdmin):
 
     @admin.display(description='الرابط')
     def link_action(self, obj):
-        if obj.link:
+        if obj.link and _is_safe_navigation_url(obj.link):
             return format_html('<a href="{}" style="color: #e11d48; font-weight: bold; text-decoration: underline;">فتح الرابط ↗</a>', obj.link)
         return '-'
 

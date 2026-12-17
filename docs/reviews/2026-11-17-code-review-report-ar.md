@@ -27,7 +27,7 @@
 ### 1. خطأ مطبعي غير مُلتزم يعطّل لوحة الطلبات بالكامل
 - **الموقع:** [store/admin.py](file:///c:/Users/hp/Desktop/projects/brandveloura/store/admin.py#L966) (ضمن تعديل غير محفوظ في `git diff`)
 - **المشكلة:** الكود الحالي يحتوي على `obj.get_status_dispchelay()` بدلاً من `obj.get_status_display()`.
-- **الأثر الفعلي (تم التحقق منه):** عند تشغيل `python manage.py test store.tests.test_admin_routes`، ينهار المسار `/cpanel-0x110/store/order/` بالخطأ:
+- **الأثر الفعلي (تم التحقق منه):** عند تشغيل `python manage.py test store.tests.test_admin_routes`، ينهار المسار `/<SECRET_ADMIN_URL>/store/order/` بالخطأ:
   `AttributeError: 'Order' object has no attribute 'get_status_dispchelay'`
 - **التعديل المقترح:** إرجاع السطر فوراً إلى `obj.get_status_display()`.
 

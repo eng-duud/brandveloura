@@ -147,7 +147,9 @@ class NotificationSystemTests(TestCase):
         }
         session.save()
 
+        self.client.get(reverse('store:checkout'))
         post_data = {
+            'checkout_nonce': self.client.session.get('checkout_nonce'),
             'customer_name': 'فاطمة أحمد',
             'customer_phone': '777000111',
             'customer_email': 'fatima@example.com',
