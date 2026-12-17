@@ -116,3 +116,52 @@ class CachingAndFastLoadingTests(TestCase):
         self.assertIn('hx-boost="true"', content)
         # التحقق من استثناء روابط الإدارة وتسجيل الخروج
         self.assertIn('hx-boost="false"', content)
+
+    def test_warm_home_renders_cached_deferred_inline_without_second_roundtrip(self):
+        """التحقق من عرض القشرة فقط في الكاش البارد مقابل دمج المحتوى فوراً عند دفء الكاش"""
+        # 1. الكاش بارد: يظهر hx-trigger="load"
+        cold_res = self.client.get(reverse('store:home'))
+        self.assertEqual(cold_res.status_code, 200)
+        cold_html = cold_res.content.decode('utf-8')
+        self.assertIn('hx-trigger="load"', cold_html)
+
+        # 2. تسخين الكاش عبر home_deferred_content ثم زيارة الرئيسية مجدداً
+        self.client.get(reverse('store:home_deferred_content'))
+        self.assertIsNotNone(cache.get('bv_home_deferred_html_YER'))
+
+        warm_res = self.client.get(reverse('store:home'))
+        self.assertEqual(warm_res.status_code, 200)
+        warm_html = warm_res.content.decode('utf-8')
+        self.assertNotIn('hx-trigger="load"', warm_html)
+        self.assertIn('عطر الفخامة الأسود', warm_html)
+
+    def test_home_deferred_batches_multiple_category_sliders_in_single_query(self):
+        """التحقق من تجميع استعلامات أشرطة الأقسام المتعددة في استعلام واحد بدلاً من N+1"""
+        from django.test import RequestFactory
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from store.controllers.catalog import get_home_deferred_context
+
+        for i in range(4):
+            c = Category.objects.create(
+                name_ar=f"قسم شريط {i}",
+                category_type="general",
+                slug=f"slider-cat-{i}",
+                is_active=True,
+                show_in_home_slider=True,
+                home_slider_order=i + 2,
+            )
+            Product.objects.create(
+                name_ar=f"منتج شريط {i}",
+                category=c,
+                price_yer=Decimal('25000'),
+                is_active=True,
+            )
+
+        rf = RequestFactory()
+        req = rf.get('/partials/home-deferred/')
+        with CaptureQueriesContext(connection) as qctx:
+            ctx = get_home_deferred_context(req)
+        self.assertGreaterEqual(len(ctx['category_sliders']), 5)
+        # Previously 1 query per slider category (5+ queries); batched query keeps total <= 9 regardless of slider count
+        self.assertLessEqual(len(qctx), 9, f"Expected <= 9 queries for 5 sliders, got {len(qctx)}")

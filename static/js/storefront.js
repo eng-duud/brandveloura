@@ -802,6 +802,77 @@
         }
     }
 
+    function initLinkPrefetch() {
+        if (window.__bvPrefetchBound) return;
+        window.__bvPrefetchBound = true;
+
+        const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (conn && (conn.saveData || /2g/i.test(conn.effectiveType || ''))) {
+            return;
+        }
+
+        const prefetchedUrls = new Set();
+        const MAX_PREFETCH = 30;
+        const ALLOW_PREFIXES = ['/products/', '/brands/', '/gifting/', '/perfumes/', '/watches/', '/cosmetics/'];
+        const EXCLUDE_PREFIXES = ['/cart', '/checkout', '/account', '/login', '/register', '/logout', '/admin', '/api/', '/notifications/', '/partials/'];
+        let hoverTimer = null;
+
+        function isEligibleAnchor(el) {
+            if (!el || !el.href) return null;
+            if (el.hasAttribute('download')) return null;
+            const target = (el.getAttribute('target') || '').toLowerCase();
+            if (target && target !== '_self') return null;
+            if ((el.getAttribute('hx-boost') || '').toLowerCase() === 'false') return null;
+
+            let parsed;
+            try {
+                parsed = new URL(el.href, window.location.origin);
+            } catch (_) {
+                return null;
+            }
+            if (parsed.origin !== window.location.origin) return null;
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+
+            const path = parsed.pathname || '/';
+            if (EXCLUDE_PREFIXES.some((prefix) => path.startsWith(prefix))) return null;
+            if (path !== '/' && !ALLOW_PREFIXES.some((prefix) => path.startsWith(prefix))) return null;
+
+            const canonical = parsed.pathname + parsed.search;
+            if (canonical === window.location.pathname + window.location.search) return null;
+            return parsed.href;
+        }
+
+        function doPrefetch(url) {
+            if (!url || prefetchedUrls.has(url) || prefetchedUrls.size >= MAX_PREFETCH) return;
+            prefetchedUrls.add(url);
+            const link = document.createElement('link');
+            link.rel = 'prefetch';
+            link.as = 'document';
+            link.href = url;
+            document.head.appendChild(link);
+        }
+
+        document.addEventListener('pointerenter', function (evt) {
+            const anchor = evt.target && evt.target.closest ? evt.target.closest('a[href]') : null;
+            const url = isEligibleAnchor(anchor);
+            if (!url) return;
+            if (hoverTimer) clearTimeout(hoverTimer);
+            hoverTimer = setTimeout(() => doPrefetch(url), 65);
+            anchor.addEventListener('pointerleave', function onLeave() {
+                if (hoverTimer) {
+                    clearTimeout(hoverTimer);
+                    hoverTimer = null;
+                }
+            }, { once: true });
+        }, { capture: true });
+
+        document.addEventListener('touchstart', function (evt) {
+            const anchor = evt.target && evt.target.closest ? evt.target.closest('a[href]') : null;
+            const url = isEligibleAnchor(anchor);
+            if (url) doPrefetch(url);
+        }, { passive: true, capture: true });
+    }
+
     function initGlobalListeners() {
         try {
             localStorage.removeItem('bv_notif_dismissed_until');
@@ -809,6 +880,7 @@
 
         if (window.lucide) window.lucide.createIcons();
         bindInstallButton();
+        initLinkPrefetch();
         hydrateLiveCsrfForms(document);
         inspectNotificationBadgeForNewAlert(true);
         checkStandaloneNotificationPrompt();

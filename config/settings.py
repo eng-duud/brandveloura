@@ -323,6 +323,7 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static']
 WHITENOISE_MANIFEST_STRICT = False
+WHITENOISE_MAX_AGE = 0 if (DEBUG or RUNNING_TESTS) else 31536000
 WHITENOISE_USE_FINDERS = DEBUG or ('test' in sys.argv)
 staticfiles_storage_backend = (
     'django.contrib.staticfiles.storage.StaticFilesStorage'

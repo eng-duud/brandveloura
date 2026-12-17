@@ -80,15 +80,28 @@ def get_home_deferred_context(request):
         key=lambda c: (c.home_slider_order, c.display_order, c.id),
     )
 
-    category_sliders = []
+    slider_descendants = {}
+    all_slider_cat_ids = set()
     for cat in home_slider_cats:
-        cat_ids = _cat_descendants_ids(cat.id)
-        cat_prods = list(
-            Product.objects.filter(category_id__in=cat_ids, is_active=True)
+        c_ids = set(_cat_descendants_ids(cat.id))
+        slider_descendants[cat.id] = c_ids
+        all_slider_cat_ids.update(c_ids)
+
+    all_slider_products = (
+        list(
+            Product.objects.filter(category_id__in=all_slider_cat_ids, is_active=True)
             .select_related('category', 'brand')
             .prefetch_related('images')
-            .order_by('-is_featured', '-is_best_seller', '-created_at')[:8]
+            .order_by('-is_featured', '-is_best_seller', '-created_at')
         )
+        if all_slider_cat_ids
+        else []
+    )
+
+    category_sliders = []
+    for cat in home_slider_cats:
+        cat_ids_set = slider_descendants.get(cat.id, set())
+        cat_prods = [p for p in all_slider_products if p.category_id in cat_ids_set][:8]
 
         if cat_prods:
             slider_title = cat.home_slider_title or cat.name_ar
@@ -244,10 +257,16 @@ def home_view(request):
         'categories': categories,
     }
 
+    cached_deferred_html = None
     if request.GET.get('full') == '1' and request.user.is_authenticated and request.user.is_staff:
         deferred_ctx = get_home_deferred_context(request)
         context.update(deferred_ctx)
         context['full_mode'] = True
+    else:
+        active_currency = request.session.get('active_currency', 'YER')
+        cached_deferred_html = cache_get(f'bv_home_deferred_html_{active_currency}')
+
+    context['cached_deferred_html'] = cached_deferred_html
 
     return render(request, 'store/home.html', context)
 

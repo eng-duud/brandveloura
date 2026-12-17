@@ -232,6 +232,11 @@
 {% endif %}
 
 <!-- 3. Deferred Hydration Container for Below-the-fold Sliders -->
+{% if cached_deferred_html %}
+<div id="home-deferred-container">
+    {{ cached_deferred_html|safe }}
+</div>
+{% else %}
 <div id="home-deferred-container" 
      hx-get="{% url 'store:home_deferred_content' %}" 
      hx-trigger="load" 
@@ -244,6 +249,7 @@
         {% include 'store/partials/skeleton_slider.html' with title="عطور فاخرة" %}
     {% endif %}
 </div>
+{% endif %}
 
 <!-- Slider & Strip Scrolling Scripts -->
 <script>
