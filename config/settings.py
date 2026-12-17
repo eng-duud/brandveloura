@@ -108,6 +108,11 @@ for host in ALLOWED_HOSTS:
         if origin not in CSRF_TRUSTED_ORIGINS:
             CSRF_TRUSTED_ORIGINS.append(origin)
 
+# Railway healthchecks send Host: healthcheck.railway.app — always allow it so deploy healthchecks pass
+# without re-enabling broad shared-hosting wildcards.
+if 'healthcheck.railway.app' not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append('healthcheck.railway.app')
+
 # Reverse Proxy & SSL Configuration (Essential for Railway SSL & Google OAuth Redirect URIs)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = os.getenv('USE_X_FORWARDED_HOST', 'False').lower() in ('true', '1')
