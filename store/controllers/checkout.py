@@ -52,6 +52,7 @@ from .helpers import (
     _is_authorized_for_order,
     _live_cart_item_price,
     _normalize_phone,
+    _parse_int_id,
     _resolve_cart_pricing,
     _yer_to_sar,
     audit_logger,
@@ -130,21 +131,71 @@ def checkout_view(request):
     user_profile = getattr(request.user, 'store_profile', None) if request.user.is_authenticated else None
 
     gift_data = request.session.get('gift_data', {})
-    is_gift_active = bool(gift_data.get('is_gift', False))
-    is_luxury_wrapping_active = is_gift_active and bool(gift_data.get('is_luxury_gift_wrapping', False))
+    checkout_draft = request.session.pop('checkout_draft', None) if request.method == 'GET' else None
+    if checkout_draft is not None:
+        request.session.modified = True
+    draft = checkout_draft or {}
+
+    if draft:
+        is_gift_active = bool(draft.get('is_gift', False))
+        is_luxury_wrapping_active = is_gift_active and bool(draft.get('is_luxury_gift_wrapping', False))
+    else:
+        is_gift_active = bool(gift_data.get('is_gift', False))
+        is_luxury_wrapping_active = is_gift_active and bool(gift_data.get('is_luxury_gift_wrapping', False))
+
     if is_luxury_wrapping_active and not has_free_bundle_packaging:
         gift_wrapping_fee_yer = _get_wrapping_fee(settings)
     else:
         gift_wrapping_fee_yer = Decimal('0.00')
 
-    default_zone = None
-    if user_profile and user_profile.preferred_city:
+    draft_city_id = _parse_int_id(draft.get('shipping_city'))
+    default_zone = next((z for z in shipping_zones if z.id == draft_city_id), None) if draft_city_id else None
+    if not default_zone and user_profile and user_profile.preferred_city:
         default_zone = next((z for z in shipping_zones if z.city_name == user_profile.preferred_city), None)
     if not default_zone and shipping_zones:
         default_zone = shipping_zones[0]
+    selected_city_id = default_zone.id if default_zone else None
+
+    draft_payment_id = _parse_int_id(draft.get('payment_method'))
+    selected_payment_preview = next((m for m in payment_methods if m.id == draft_payment_id), None) if draft_payment_id else None
+    if not selected_payment_preview and payment_methods:
+        selected_payment_preview = payment_methods[0]
+    selected_payment_id = selected_payment_preview.id if selected_payment_preview else None
+
     shipping_fee_yer = default_zone.delivery_fee_yer if default_zone else Decimal('0.00')
     total_yer = subtotal_yer + shipping_fee_yer + gift_wrapping_fee_yer
     total_sar = _yer_to_sar(total_yer, yer_per_sar)
+
+    resolved_form = {
+        'customer_name': draft['customer_name'] if 'customer_name' in draft else (
+            (request.user.get_full_name() or request.user.username) if request.user.is_authenticated else ''
+        ),
+        'customer_phone': draft['customer_phone'] if 'customer_phone' in draft else (
+            user_profile.phone if user_profile and user_profile.phone else ''
+        ),
+        'customer_email': draft['customer_email'] if 'customer_email' in draft else (
+            request.user.email if request.user.is_authenticated else ''
+        ),
+        'personal_shipping_address': draft['shipping_address'] if 'shipping_address' in draft else (
+            user_profile.shipping_address if user_profile and user_profile.shipping_address else ''
+        ),
+        'gift_shipping_address': draft['shipping_address'] if 'shipping_address' in draft else '',
+        'customer_notes': draft.get('customer_notes', ''),
+        'recipient_name': draft['recipient_name'] if 'recipient_name' in draft else gift_data.get('recipient_name', ''),
+        'recipient_phone': draft['recipient_phone'] if 'recipient_phone' in draft else gift_data.get('recipient_phone', ''),
+        'gift_card_sender': draft['gift_card_sender'] if 'gift_card_sender' in draft else gift_data.get('gift_card_sender', ''),
+        'gift_card_recipient': draft['gift_card_recipient'] if 'gift_card_recipient' in draft else (
+            gift_data.get('gift_card_recipient') or gift_data.get('recipient_name', '')
+        ),
+        'gift_card_message': draft['gift_card_message'] if 'gift_card_message' in draft else gift_data.get('gift_card_message', ''),
+        'preferred_delivery_date': draft['preferred_delivery_date'] if 'preferred_delivery_date' in draft else (
+            gift_data.get('preferred_delivery_date') or ''
+        ),
+        'hide_invoice_prices': draft['hide_invoice_prices'] if 'hide_invoice_prices' in draft else (
+            bool(gift_data.get('hide_invoice_prices', True))
+        ),
+        'payment_reference_no': draft.get('payment_reference_no', ''),
+    }
 
     def _build_checkout_context():
         nonce = request.session.get('checkout_nonce')
@@ -165,6 +216,9 @@ def checkout_view(request):
             'payment_methods': payment_methods,
             'shipping_zones': shipping_zones,
             'default_zone': default_zone,
+            'selected_city_id': selected_city_id,
+            'selected_payment_id': selected_payment_id,
+            'form_values': resolved_form,
             'store_settings': settings,
             'user_profile': user_profile,
             'gift_data': gift_data,
@@ -242,8 +296,10 @@ def checkout_view(request):
             if is_gift:
                 recipient_name = request.POST.get('recipient_name', '').strip()
                 recipient_phone = request.POST.get('recipient_phone', '').strip()
-                gift_card_sender = request.POST.get('gift_card_sender', '').strip() or customer_name
-                gift_card_recipient = request.POST.get('gift_card_recipient', '').strip() or recipient_name
+                raw_gift_card_sender = request.POST.get('gift_card_sender', '').strip()
+                raw_gift_card_recipient = request.POST.get('gift_card_recipient', '').strip()
+                gift_card_sender = raw_gift_card_sender or customer_name
+                gift_card_recipient = raw_gift_card_recipient or recipient_name
                 gift_card_message = request.POST.get('gift_card_message', '').strip()
                 is_luxury_gift_wrapping = request.POST.get('is_luxury_gift_wrapping') in ['true', '1', 'on']
                 preferred_date_raw = request.POST.get('preferred_delivery_date', '').strip()
@@ -251,12 +307,38 @@ def checkout_view(request):
             else:
                 recipient_name = ''
                 recipient_phone = ''
+                raw_gift_card_sender = ''
+                raw_gift_card_recipient = ''
                 gift_card_sender = ''
                 gift_card_recipient = ''
                 gift_card_message = ''
                 is_luxury_gift_wrapping = False
                 preferred_date_raw = ''
                 hide_invoice_prices = False
+
+            def _save_checkout_draft():
+                request.session['checkout_draft'] = {
+                    'order_type': 'gift' if is_gift else 'personal',
+                    'is_gift': bool(is_gift),
+                    'customer_name': customer_name[:150],
+                    'customer_phone': customer_phone[:50],
+                    'customer_email': customer_email[:254],
+                    'shipping_city': str(city_id or ''),
+                    'shipping_address': shipping_address[:1000],
+                    'payment_method': str(payment_method_id or ''),
+                    'payment_reference_no': payment_reference_no[:150],
+                    'payment_currency_selected': request.POST.get('payment_currency_selected', '').strip().upper(),
+                    'customer_notes': customer_notes[:2000],
+                    'recipient_name': recipient_name[:150],
+                    'recipient_phone': recipient_phone[:50],
+                    'gift_card_sender': raw_gift_card_sender[:100],
+                    'gift_card_recipient': raw_gift_card_recipient[:100],
+                    'gift_card_message': gift_card_message[:2000],
+                    'is_luxury_gift_wrapping': bool(is_luxury_gift_wrapping),
+                    'preferred_delivery_date': preferred_date_raw[:20],
+                    'hide_invoice_prices': bool(hide_invoice_prices),
+                }
+                request.session.modified = True
 
             # 3. التحقق من أطوال كافة الحقول النصية لمنع أخطاء PostgreSQL DataError (HTTP 500)
             field_values = {
@@ -274,6 +356,7 @@ def checkout_view(request):
             }
             for fname, (max_len, err_text) in _CHECKOUT_FIELD_LIMITS.items():
                 if len(field_values[fname]) > max_len:
+                    _save_checkout_draft()
                     messages.error(request, err_text)
                     return redirect('store:checkout')
 
@@ -281,14 +364,17 @@ def checkout_view(request):
                 try:
                     validate_email(customer_email)
                 except ValidationError:
+                    _save_checkout_draft()
                     messages.error(request, 'يرجى إدخال بريد إلكتروني صحيح أو ترك الحقل فارغاً.')
                     return redirect('store:checkout')
 
             if not customer_name or not customer_phone or not shipping_address:
+                _save_checkout_draft()
                 messages.error(request, 'يرجى تعبئة الاسم الكامل ورقم الهاتف وعنوان التوصيل قبل تأكيد الطلب.')
                 return redirect('store:checkout')
 
             if is_gift and (not recipient_name or not recipient_phone):
+                _save_checkout_draft()
                 messages.error(request, 'يرجى تعبئة اسم ورقم هاتف المستلم (المُهدى إليه) قبل تأكيد طلب الهدية.')
                 return redirect('store:checkout')
 
@@ -299,9 +385,11 @@ def checkout_view(request):
                 except (ValueError, TypeError):
                     selected_zone = None
                 if not selected_zone:
+                    _save_checkout_draft()
                     messages.error(request, 'منطقة التوصيل المختارة غير متاحة حالياً. يرجى اختيار مدينة صالحة.')
                     return redirect('store:checkout')
             elif shipping_zones:
+                _save_checkout_draft()
                 messages.error(request, 'يرجى اختيار مدينة التوصيل.')
                 return redirect('store:checkout')
 
@@ -312,9 +400,11 @@ def checkout_view(request):
                 except (ValueError, TypeError):
                     selected_payment = None
                 if not selected_payment:
+                    _save_checkout_draft()
                     messages.error(request, 'وسيلة الدفع المختارة غير متاحة حالياً.')
                     return redirect('store:checkout')
             elif payment_methods:
+                _save_checkout_draft()
                 messages.error(request, 'يرجى اختيار وسيلة الدفع.')
                 return redirect('store:checkout')
 
@@ -322,12 +412,14 @@ def checkout_view(request):
             if payment_receipt:
                 is_valid, err_msg = validate_receipt_file(payment_receipt)
                 if not is_valid:
+                    _save_checkout_draft()
                     messages.error(request, err_msg)
                     return redirect('store:checkout')
 
             # 4. اشتراط إرفاق سند التحويل أو إدخال رقم الحوالة لوسائل الدفع غير COD
             if selected_payment and not selected_payment.is_cod:
                 if not payment_receipt and not payment_reference_no:
+                    _save_checkout_draft()
                     messages.error(
                         request,
                         'يرجى إرفاق صورة إشعار/سند التحويل أو إدخال رقم الحوالة المصرفية لتأكيد الطلب.',
@@ -358,7 +450,7 @@ def checkout_view(request):
                     payment_currency_selected = 'YER'
                 elif selected_payment.currency in ('YER', 'SAR'):
                     payment_currency_selected = selected_payment.currency
-                elif selected_payment.bank_country == 'SA' and not raw_currency_post:
+                elif selected_payment.bank_country == 'SA':
                     payment_currency_selected = 'SAR'
 
             while True:
@@ -413,6 +505,7 @@ def checkout_view(request):
                         insufficient_items.append(f"{label_by_pid.get(pid, 'منتج')} (المطلوب: {needed_total}، المتوفر: {avail})")
 
                 if insufficient_items:
+                    _save_checkout_draft()
                     items_str = '، '.join(insufficient_items)
                     messages.error(request, f"نعتذر، نفدت الكمية المتوفرة من بعض المنتجات: {items_str}. يرجى تعديل السلة.")
                     return redirect('store:checkout')
@@ -570,6 +663,7 @@ def checkout_view(request):
             request.session['recent_order_numbers'] = recent_orders[-10:]
             request.session['cart'] = {}
             request.session.pop('gift_data', None)
+            request.session.pop('checkout_draft', None)
             request.session.pop('cart_expires_at', None)
             request.session.pop('checkout_nonce', None)
             request.session.modified = True

@@ -72,8 +72,13 @@
 
                         <!-- Unit Price -->
                         <div class="text-[11px] text-slate-500 font-medium pt-0.5">
+                            {% if active_currency == 'SAR' %}
+                            <span class="font-bold text-slate-800 font-num">{{ item.price_sar }} ر.س</span>
+                            <span class="text-[10px] text-slate-500 font-num">({{ item.price_yer|floatformat:0 }} ر.ي)</span>
+                            {% else %}
                             <span class="font-bold text-slate-800 font-num">{{ item.price_yer|floatformat:0 }} ر.ي</span>
                             <span class="text-[10px] text-slate-500 font-num">({{ item.price_sar }} ر.س)</span>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -105,8 +110,13 @@
 
                     <!-- Line Total -->
                     <div class="text-left min-w-[70px] sm:min-w-[85px]">
+                        {% if active_currency == 'SAR' %}
+                        <div class="font-black text-slate-950 text-xs sm:text-sm font-num">{{ item.line_total_sar }} ر.س</div>
+                        <div class="text-[10px] text-slate-500 font-medium font-num">{{ item.line_total_yer|floatformat:0 }} ر.ي</div>
+                        {% else %}
                         <div class="font-black text-slate-950 text-xs sm:text-sm font-num">{{ item.line_total_yer|floatformat:0 }} ر.ي</div>
                         <div class="text-[10px] text-slate-500 font-medium font-num">{{ item.line_total_sar }} ر.س</div>
+                        {% endif %}
                     </div>
 
                     <!-- Remove Item Button -->
@@ -145,6 +155,17 @@
 
                 <!-- Subtotals -->
                 <div class="space-y-2 text-xs">
+                    {% if active_currency == 'SAR' %}
+                    <div class="flex items-center justify-between text-slate-600">
+                        <span>المجموع الفرعي:</span>
+                        <span class="font-bold text-slate-900 font-num">{{ subtotal_sar }} ر.س</span>
+                    </div>
+
+                    <div class="flex items-center justify-between text-slate-600">
+                        <span>المعادل باليمني:</span>
+                        <span class="font-bold text-brand-600 font-num">{{ subtotal_yer|floatformat:0 }} ر.ي</span>
+                    </div>
+                    {% else %}
                     <div class="flex items-center justify-between text-slate-600">
                         <span>المجموع الفرعي:</span>
                         <span class="font-bold text-slate-900 font-num">{{ subtotal_yer|floatformat:0 }} ر.ي</span>
@@ -154,6 +175,7 @@
                         <span>المعادل بالسعودي:</span>
                         <span class="font-bold text-brand-600 font-num">{{ subtotal_sar }} ر.س</span>
                     </div>
+                    {% endif %}
 
                     <div class="flex items-center justify-between text-slate-500 text-[11px] pt-1 border-t border-pink-100">
                         <span>الشحن:</span>
@@ -166,8 +188,13 @@
                     <div class="flex items-baseline justify-between">
                         <span class="font-bold text-slate-900 text-xs">المجموع:</span>
                         <div class="text-left">
+                            {% if active_currency == 'SAR' %}
+                            <span class="text-lg font-black text-slate-900 font-num">{{ subtotal_sar }}</span>
+                            <span class="text-xs text-slate-600 mr-0.5">ر.س</span>
+                            {% else %}
                             <span class="text-lg font-black text-slate-900 font-num">{{ subtotal_yer|floatformat:0 }}</span>
                             <span class="text-xs text-slate-600 mr-0.5">ر.ي</span>
+                            {% endif %}
                         </div>
                     </div>
                 </div>

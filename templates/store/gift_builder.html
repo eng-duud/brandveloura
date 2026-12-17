@@ -62,7 +62,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 pb-28 sm:pb-32">
+<div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-6 sm:pb-8">
 
     <!-- Top Breadcrumb & Headline -->
     <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -198,7 +198,7 @@
         {% csrf_token %}
 
         {% if selected_gift_bundle %}
-        <input type="hidden" name="bundle_id" value="{{ selected_gift_bundle.id }}">
+        <input type="hidden" name="bundle_id" id="selected-bundle-id-input" value="{{ selected_gift_bundle.id }}" data-bundle-price-yer="{{ selected_gift_bundle.price_yer|unlocalize|floatformat:0 }}" data-free-wrapping="{{ selected_gift_bundle.includes_luxury_packaging|yesno:'true,false' }}" data-preselected-accessories="{% for aid in preselected_accessory_ids %}{{ aid }}{% if not forloop.last %},{% endif %}{% endfor %}">
         {% endif %}
 
         <!-- ======================================================== -->
@@ -313,11 +313,15 @@
                         data-gender="{{ perfume.perfume_gender }}"
                         data-is-oriental="{{ perfume.is_oriental_scent|yesno:'true,false' }}"
                         data-brand="{{ perfume.effective_brand_name|lower }}"
+                        data-brand-ar="{% if perfume.brand %}{{ perfume.brand.name_ar|lower }}{% endif %}"
+                        data-brand-en="{% if perfume.brand %}{{ perfume.brand.name_en|lower }}{% endif %}"
                         data-has-grades="{{ perfume.has_grades|yesno:'true,false' }}"
                         data-has-master="{% if perfume.has_grades or perfume.price_master_yer %}true{% else %}false{% endif %}"
                         data-has-original="true"
                         data-price-original="{{ perfume.price_original_yer|default:perfume.price_yer|unlocalize|floatformat:0 }}"
                         data-price-master="{{ perfume.price_master_yer|default:perfume.price_yer|unlocalize|floatformat:0 }}"
+                        data-price-original-sar="{{ perfume.price_original_sar|default:perfume.price_sar }}"
+                        data-price-master-sar="{{ perfume.price_master_sar|default:perfume.price_sar }}"
                         data-image="{{ perfume.primary_image_url }}"
                         data-title="{{ perfume.name_ar }}"
                         onclick="handleCardClick(event, 'perfume', '{{ perfume.id }}')"
@@ -373,10 +377,17 @@
                             <!-- Price Display -->
                             <div class="pt-1.5 flex items-baseline justify-between border-t border-pink-100">
                                 <div>
+                                    {% if active_currency == 'SAR' %}
+                                    <span class="text-xs font-black text-slate-950 font-num perfume-price-display" id="perfume-price-{{ perfume.id }}">
+                                        {{ perfume.price_original_sar|default:perfume.price_sar }}
+                                    </span>
+                                    <span class="text-[9px] text-slate-600 mr-0.5" id="perfume-currency-{{ perfume.id }}">ر.س</span>
+                                    {% else %}
                                     <span class="text-xs font-black text-slate-950 font-num perfume-price-display" id="perfume-price-{{ perfume.id }}">
                                         {{ perfume.price_original_yer|default:perfume.price_yer|unlocalize|floatformat:0 }}
                                     </span>
-                                    <span class="text-[9px] text-slate-600 mr-0.5">ر.ي</span>
+                                    <span class="text-[9px] text-slate-600 mr-0.5" id="perfume-currency-{{ perfume.id }}">ر.ي</span>
+                                    {% endif %}
                                 </div>
                                 <span class="text-[9px] font-bold text-brand-600" id="perfume-grade-label-{{ perfume.id }}">
                                     {% if perfume.has_grades %}أصلي{% else %}معتمد{% endif %}
@@ -438,6 +449,19 @@
                     <div id="perfume-search-no-match" class="col-span-full py-8 text-center text-xs text-slate-500 hidden">
                         لا توجد عطور مطابقة للفلاتر المحددة. جرب اختيار قسم آخر أو إلغاء فلتر الماركة.
                     </div>
+                </div>
+
+                <!-- Show All Perfumes Toggle Button (4 rows initially -> expand to all store perfumes) -->
+                <div id="perfumes-show-all-wrap" class="hidden pt-2 text-center">
+                    <button
+                        type="button"
+                        id="perfumes-show-all-btn"
+                        onclick="toggleShowAllPerfumes()"
+                        class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-pink-50 hover:bg-brand-500 text-brand-700 hover:text-white border-2 border-pink-200 hover:border-brand-500 font-bold text-xs sm:text-sm transition-all shadow-2xs cursor-pointer"
+                    >
+                        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                        <span id="perfumes-show-all-label">إظهار جميع العطور في المتجر</span>
+                    </button>
                 </div>
 
                 <!-- Step 1 Bottom Action -->
@@ -516,6 +540,7 @@
                         data-image="{{ acc.primary_image_url }}"
                         data-title="{{ acc.name_ar }}"
                         data-price="{{ acc.price_yer|unlocalize|floatformat:0 }}"
+                        data-price-sar="{{ acc.price_sar }}"
                         onclick="handleCardClick(event, 'accessory', '{{ acc.id }}')"
                     >
                         <!-- Hidden Checkbox -->
@@ -557,7 +582,11 @@
                         <div class="space-y-1">
                             <p class="text-xs font-bold text-slate-900 line-clamp-1 leading-tight group-hover:text-brand-600 transition-colors">{{ acc.name_ar }}</p>
                             <p class="text-xs font-black text-slate-950 font-num pt-1 border-t border-pink-100">
+                                {% if active_currency == 'SAR' %}
+                                +{{ acc.price_sar }} <span class="text-[9px] font-normal text-slate-500">ر.س</span>
+                                {% else %}
                                 +{{ acc.price_yer|floatformat:0 }} <span class="text-[9px] font-normal text-slate-500">ر.ي</span>
+                                {% endif %}
                             </p>
                         </div>
 
@@ -579,6 +608,19 @@
                     <div id="acc-search-no-match" class="col-span-full py-8 text-center text-xs text-slate-500 hidden">
                         لا توجد ملحقات مطابقة للفلاتر المحددة.
                     </div>
+                </div>
+
+                <!-- Show All Accessories Toggle Button (4 rows initially -> expand to all store accessories) -->
+                <div id="accessories-show-all-wrap" class="hidden pt-2 text-center">
+                    <button
+                        type="button"
+                        id="accessories-show-all-btn"
+                        onclick="toggleShowAllAccessories()"
+                        class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-pink-50 hover:bg-brand-500 text-brand-700 hover:text-white border-2 border-pink-200 hover:border-brand-500 font-bold text-xs sm:text-sm transition-all shadow-2xs cursor-pointer"
+                    >
+                        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+                        <span id="accessories-show-all-label">إظهار جميع الملحقات في المتجر</span>
+                    </button>
                 </div>
 
                 <!-- Step 2 Bottom Actions -->
@@ -625,25 +667,33 @@
                     </p>
                 </div>
 
-                <!-- Luxury Wrapping Option -->
-                <label class="flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-pink-50/70 to-purple-50/30 border-2 border-pink-200 hover:border-brand-400 cursor-pointer transition shadow-2xs">
+                <!-- Luxury Wrapping Option (Unchecked by default unless included free with bundle) -->
+                <label id="luxury-wrapping-label" class="flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-pink-50/70 to-purple-50/30 border-2 border-pink-200 hover:border-brand-400 cursor-pointer transition shadow-2xs">
                     <div class="flex items-center gap-3">
                         <input 
                             type="checkbox" 
                             name="is_luxury_gift_wrapping" 
                             id="is_luxury_wrapping_checkbox"
                             value="true" 
-                            checked
+                            {% if selected_gift_bundle and selected_gift_bundle.includes_luxury_packaging %}checked{% endif %}
                             class="w-5 h-5 text-brand-500 rounded focus:ring-brand-500 cursor-pointer"
-                            onchange="triggerLiveCalculation()"
+                            onchange="onItemSelectionChanged()"
                         >
                         <div>
-                            <span class="font-black text-slate-900 text-xs sm:text-sm block">صندوق هدايا ملكي فاخر بشريط ستان ومخمل</span>
-                            <span class="text-[11px] text-slate-500 block mt-0.5">تقديم راقٍ ومبهر للمناسبات مع إخفاء كامل لأسعار المنتجات عن المستلم</span>
+                            <span class="font-black text-slate-900 text-xs sm:text-sm block">إضافة تغليف هدايا ملكي فاخر بشريط ستان ومخمل (اختياري)</span>
+                            <span class="text-[11px] text-slate-500 block mt-0.5">حدد هذا الخيار فقط إذا رغبت بإضافة صندوق وتغليف ملكي للهدية</span>
                         </div>
                     </div>
-                    <span class="px-3 py-1.5 rounded-full bg-white text-brand-700 text-xs font-black font-num border border-pink-200 shrink-0 shadow-2xs">
-                        +{{ wrapping_fee|floatformat:0 }} ر.ي
+                    <span id="wrapping-fee-badge" class="px-3 py-1.5 rounded-full {% if selected_gift_bundle and selected_gift_bundle.includes_luxury_packaging %}bg-emerald-50 text-emerald-700 border-emerald-200{% else %}bg-white text-brand-700 border-pink-200{% endif %} text-xs font-black font-num border shrink-0 shadow-2xs">
+                        {% if selected_gift_bundle and selected_gift_bundle.includes_luxury_packaging %}
+                            مشمول مجاناً مع الباقة
+                        {% elif wrapping_fee == 0 %}
+                            مجاناً
+                        {% elif active_currency == 'SAR' %}
+                            +{{ store_settings.gift_wrapping_fee_sar }} ر.س
+                        {% else %}
+                            +{{ wrapping_fee|floatformat:0 }} ر.ي
+                        {% endif %}
                     </span>
                 </label>
 
@@ -928,9 +978,9 @@
         <div class="text-left shrink-0">
             <span class="text-[10px] text-slate-400 block">الإجمالي التقديري:</span>
             <div class="flex items-baseline gap-1">
-                <span class="text-base sm:text-lg font-black text-white font-num" id="tray-price-yer">0</span>
-                <span class="text-[10px] text-pink-300">ر.ي</span>
-                <span class="text-[10px] text-emerald-400 font-bold mr-1 hidden sm:inline" id="tray-price-sar"></span>
+                <span class="text-base sm:text-lg font-black text-white font-num" id="tray-price-primary">0</span>
+                <span class="text-[10px] text-pink-300" id="tray-unit-primary">{% if active_currency == 'SAR' %}ر.س{% else %}ر.ي{% endif %}</span>
+                <span class="text-[10px] text-emerald-400 font-bold mr-1 hidden sm:inline" id="tray-price-secondary"></span>
             </div>
         </div>
 
@@ -1014,10 +1064,30 @@
     </div>
 </div>
 
+{{ preselected_grades|json_script:"preselected-grades-data" }}
 <script>
-    let currentStep = 1;
-    const yerPerSar = parseFloat("{{ yer_per_sar|unlocalize }}") || 530;
-    const wrappingFee = parseFloat("{{ wrapping_fee|unlocalize }}") || 2500;
+    var currentStep = 1;
+    var yerPerSar = parseFloat("{{ yer_per_sar|unlocalize }}") || 530;
+    var parsedWrapFee = parseFloat("{{ wrapping_fee|unlocalize }}");
+    var wrappingFee = Number.isNaN(parsedWrapFee) ? 2500 : parsedWrapFee;
+    var activeCurrency = "{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}";
+
+    function detachBundleIfCustomized() {
+        const bundleInput = document.getElementById('selected-bundle-id-input');
+        if (!bundleInput || !bundleInput.value) return;
+        bundleInput.value = '';
+        const wrapBadge = document.getElementById('wrapping-fee-badge');
+        if (wrapBadge) {
+            wrapBadge.className = 'px-3 py-1.5 rounded-full bg-white text-brand-700 text-xs font-black font-num border border-pink-200 shrink-0 shadow-2xs';
+            if (wrappingFee <= 0) {
+                wrapBadge.textContent = 'مجاناً';
+            } else if (activeCurrency === 'SAR') {
+                wrapBadge.textContent = `+${Math.ceil(wrappingFee / yerPerSar)} ر.س`;
+            } else {
+                wrapBadge.textContent = `+${Math.round(wrappingFee).toLocaleString()} ر.ي`;
+            }
+        }
+    }
 
     // Step Navigation Function
     function getSelectedTotalCount() {
@@ -1080,13 +1150,21 @@
             }
         }
 
-        // 4. Update Tray Button Label
+        // 4. Update Tray Button Label & Hide Floating Tray on Step 4 (eliminates bottom void)
         const trayBtnLabel = document.getElementById('tray-btn-label');
+        const floatingTray = document.getElementById('floating-gift-tray');
         if (trayBtnLabel) {
             if (step === 1) trayBtnLabel.innerText = 'الملحقات (2)';
             else if (step === 2) trayBtnLabel.innerText = 'التغليف (3)';
             else if (step === 3) trayBtnLabel.innerText = 'المعاينة (4)';
             else if (step === 4) trayBtnLabel.innerText = 'تأكيد ودفع';
+        }
+        if (floatingTray) {
+            if (step === 4) {
+                floatingTray.classList.add('translate-y-full', 'opacity-0', 'pointer-events-none');
+            } else {
+                floatingTray.classList.remove('translate-y-full', 'opacity-0', 'pointer-events-none');
+            }
         }
 
         if (step === 4) {
@@ -1106,7 +1184,9 @@
             goToStep(currentStep + 1);
         } else {
             const form = document.getElementById('gift-builder-form');
-            if (form) form.submit();
+            if (form && validateGiftBuilderForm()) {
+                form.submit();
+            }
         }
     }
 
@@ -1141,6 +1221,7 @@
     function togglePerfumeCard(perfumeId) {
         const checkbox = document.getElementById(`perfume_check_${perfumeId}`);
         if (checkbox) {
+            detachBundleIfCustomized();
             checkbox.checked = !checkbox.checked;
             updateSelectionState();
             triggerLiveCalculation();
@@ -1158,7 +1239,10 @@
     }
 
     // Set individual perfume grade (أصلي / ماستر)
-    function setPerfumeGrade(perfumeId, grade, checkCard = false) {
+    function setPerfumeGrade(perfumeId, grade, checkCard = false, detachBundle = true) {
+        if (detachBundle) {
+            detachBundleIfCustomized();
+        }
         const card = document.querySelector(`.product-gift-card[data-perfume-id="${perfumeId}"]`);
         const gradeInput = document.getElementById(`grade_input_${perfumeId}`);
         const origBtn = document.getElementById(`grade-btn-orig-${perfumeId}`);
@@ -1171,12 +1255,22 @@
         if (grade === 'master') {
             if (mastBtn) mastBtn.classList.add('is-active');
             if (origBtn) origBtn.classList.remove('is-active');
-            if (priceEl && card && card.dataset.priceMaster) priceEl.innerText = card.dataset.priceMaster;
+            if (card) card.dataset.currentPriceYer = card.dataset.priceMaster || card.dataset.priceOriginal || '0';
+            if (priceEl && card) {
+                priceEl.innerText = (activeCurrency === 'SAR')
+                    ? (card.dataset.priceMasterSar || card.dataset.priceOriginalSar || '0')
+                    : (card.dataset.priceMaster || '0');
+            }
             if (labelEl) labelEl.innerText = (card && card.dataset.hasGrades === 'true') ? 'ماستر' : 'معتمد';
         } else {
             if (origBtn) origBtn.classList.add('is-active');
             if (mastBtn) mastBtn.classList.remove('is-active');
-            if (priceEl && card && card.dataset.priceOriginal) priceEl.innerText = card.dataset.priceOriginal;
+            if (card) card.dataset.currentPriceYer = card.dataset.priceOriginal || '0';
+            if (priceEl && card) {
+                priceEl.innerText = (activeCurrency === 'SAR')
+                    ? (card.dataset.priceOriginalSar || '0')
+                    : (card.dataset.priceOriginal || '0');
+            }
             if (labelEl) labelEl.innerText = (card && card.dataset.hasGrades === 'true') ? 'أصلي' : 'معتمد';
         }
 
@@ -1192,7 +1286,10 @@
     }
 
     // Global grade switcher & filter: updates displayed grade and filters catalog items
-    function onGlobalGradeChanged(grade, targetBtn) {
+    function onGlobalGradeChanged(grade, targetBtn, detachBundle = true) {
+        if (detachBundle) {
+            detachBundleIfCustomized();
+        }
         if (currentPerfumeGrade === grade && grade !== 'all') {
             grade = 'all';
         }
@@ -1229,14 +1326,14 @@
             document.querySelectorAll('.product-gift-card[data-perfume-id]').forEach(card => {
                 if (card.dataset.hasGrades === 'true' || card.dataset.hasMaster === 'true') {
                     const pid = card.dataset.perfumeId;
-                    setPerfumeGrade(pid, 'master', false);
+                    setPerfumeGrade(pid, 'master', false, detachBundle);
                 }
             });
         } else if (grade === 'original') {
             document.querySelectorAll('.product-gift-card[data-perfume-id]').forEach(card => {
                 if (card.dataset.hasGrades === 'true' || card.dataset.hasMaster === 'true') {
                     const pid = card.dataset.perfumeId;
-                    setPerfumeGrade(pid, 'original', false);
+                    setPerfumeGrade(pid, 'original', false, detachBundle);
                 }
             });
         }
@@ -1268,8 +1365,10 @@
         document.querySelectorAll('.product-gift-card[data-perfume-id]').forEach(card => {
             const check = card.querySelector('.perfume-checkbox');
             const pid = card.dataset.perfumeId;
-            const priceEl = document.getElementById(`perfume-price-${pid}`);
-            const price = priceEl ? parseFloat(priceEl.innerText.replace(/,/g, '')) || 0 : 0;
+            const gradeVal = document.getElementById(`grade_input_${pid}`)?.value || 'original';
+            const price = parseFloat(
+                card.dataset.currentPriceYer || (gradeVal === 'master' ? card.dataset.priceMaster : card.dataset.priceOriginal)
+            ) || 0;
             const title = card.dataset.title;
             const img = card.dataset.image;
             const toggleBtn = card.querySelector('.toggle-btn');
@@ -1297,8 +1396,16 @@
         });
 
         // Accessories
+        let extraAccessoriesTotal = 0;
+        const bundleInput = document.getElementById('selected-bundle-id-input');
+        const bundleActive = Boolean(bundleInput && bundleInput.value);
+        const preselectedAccSet = new Set(
+            bundleActive ? (bundleInput.dataset.preselectedAccessories || '').split(',').filter(Boolean) : []
+        );
+
         document.querySelectorAll('.product-gift-card[data-accessory-id]').forEach(card => {
             const check = card.querySelector('.accessory-checkbox');
+            const aid = card.dataset.accessoryId;
             const price = parseFloat(card.dataset.price) || 0;
             const title = card.dataset.title;
             const img = card.dataset.image;
@@ -1315,6 +1422,9 @@
                 }
                 accessoryCount++;
                 totalYer += price;
+                if (bundleActive && !preselectedAccSet.has(String(aid))) {
+                    extraAccessoriesTotal += price;
+                }
                 selectedItems.push({ title: title, img: img, type: 'ملحق' });
             } else {
                 card.classList.remove('is-selected');
@@ -1326,10 +1436,20 @@
             }
         });
 
-        // Luxury Wrapping fee
+        // Luxury Wrapping fee (only counted when user actually selected wrapping AND at least one item)
         const wrappingCheck = document.getElementById('is_luxury_wrapping_checkbox');
-        if (wrappingCheck && wrappingCheck.checked) {
+        const hasAnySelectedItem = (perfumeCount + accessoryCount) > 0;
+        if (bundleActive) {
+            const bundlePriceYer = parseFloat(bundleInput.dataset.bundlePriceYer) || 0;
+            const bundleFreeWrap = bundleInput.dataset.freeWrapping === 'true';
+            totalYer = bundlePriceYer + extraAccessoriesTotal;
+            if (wrappingCheck && wrappingCheck.checked && !bundleFreeWrap) {
+                totalYer += wrappingFee;
+            }
+        } else if (hasAnySelectedItem && wrappingCheck && wrappingCheck.checked) {
             totalYer += wrappingFee;
+        } else if (!hasAnySelectedItem) {
+            totalYer = 0;
         }
 
         // Update Counter Labels
@@ -1343,14 +1463,17 @@
         const totalCountBadge = document.getElementById('tray-total-count-badge');
         if (totalCountBadge) totalCountBadge.innerText = totalItemsCount;
 
-        // Tray Price and Text (rounded up without decimals for SAR)
-        const trayPriceYerEl = document.getElementById('tray-price-yer');
-        if (trayPriceYerEl) trayPriceYerEl.innerText = Math.round(totalYer).toLocaleString();
-
-        const trayPriceSarEl = document.getElementById('tray-price-sar');
-        if (trayPriceSarEl) {
-            const sarVal = Math.ceil(totalYer / yerPerSar);
-            trayPriceSarEl.innerText = `(${sarVal} ر.س)`;
+        // Tray Price and Text (adapts to activeCurrency)
+        const trayPricePrimaryEl = document.getElementById('tray-price-primary');
+        const trayPriceSecondaryEl = document.getElementById('tray-price-secondary');
+        const sarVal = totalYer > 0 ? Math.ceil(totalYer / yerPerSar) : 0;
+        const yerRounded = Math.round(totalYer);
+        if (activeCurrency === 'SAR') {
+            if (trayPricePrimaryEl) trayPricePrimaryEl.innerText = sarVal.toLocaleString();
+            if (trayPriceSecondaryEl) trayPriceSecondaryEl.innerText = `(${yerRounded.toLocaleString()} ر.ي)`;
+        } else {
+            if (trayPricePrimaryEl) trayPricePrimaryEl.innerText = yerRounded.toLocaleString();
+            if (trayPriceSecondaryEl) trayPriceSecondaryEl.innerText = `(${sarVal} ر.س)`;
         }
 
         const traySummaryText = document.getElementById('tray-summary-text');
@@ -1452,7 +1575,7 @@
 
             const priceSpan = document.createElement('span');
             priceSpan.className = 'font-black text-slate-950 font-num';
-            priceSpan.textContent = `${priceText || ''} ر.ي`;
+            priceSpan.textContent = String(priceText || '');
 
             row.appendChild(left);
             row.appendChild(priceSpan);
@@ -1468,13 +1591,14 @@
                 const img = card.dataset.image || '';
                 const gradeLabel = document.getElementById(`perfume-grade-label-${pid}`)?.innerText || 'أصلي';
                 const price = document.getElementById(`perfume-price-${pid}`)?.innerText || '';
+                const currUnit = document.getElementById(`perfume-currency-${pid}`)?.innerText || (activeCurrency === 'SAR' ? 'ر.س' : 'ر.ي');
                 reviewList.appendChild(
                     buildReviewRow(
                         img,
                         title,
                         gradeLabel,
                         'text-[10px] text-brand-700 bg-white px-2 py-0.5 rounded border border-pink-200 font-bold',
-                        price
+                        `${price} ${currUnit}`
                     )
                 );
             }
@@ -1486,14 +1610,15 @@
             if (check && check.checked) {
                 const title = card.dataset.title || '';
                 const img = card.dataset.image || '';
-                const price = card.dataset.price || '';
+                const price = activeCurrency === 'SAR' ? (card.dataset.priceSar || '') : (card.dataset.price || '');
+                const currUnit = activeCurrency === 'SAR' ? 'ر.س' : 'ر.ي';
                 reviewList.appendChild(
                     buildReviewRow(
                         img,
                         title,
                         'ملحق إضافي',
                         'text-[10px] text-slate-500',
-                        price
+                        `${price} ${currUnit}`
                     )
                 );
             }
@@ -1509,10 +1634,29 @@
         document.getElementById('step4-msg-val').innerText = mVal;
     }
 
-    // Step 1: Live Multi-criteria Filtering (Category, Brand, Grade, Search)
-    let currentPerfumeCategory = 'all';
-    let currentPerfumeBrand = 'all';
-    let currentPerfumeGrade = '{{ initial_grade|default:"all" }}';
+    // Step 1: Live Multi-criteria Filtering (Category, Brand, Grade, Search) + 4-Row Initial Display
+    var currentPerfumeCategory = 'all';
+    var currentPerfumeBrand = 'all';
+    var currentPerfumeGrade = '{{ initial_grade|default:"all" }}';
+    var showAllPerfumes = false;
+    var showAllAccessories = false;
+
+    function getGiftGridInitialLimit() {
+        const w = window.innerWidth || 1024;
+        if (w >= 1024) return 16; // 4 cols * 4 rows
+        if (w >= 640) return 12;  // 3 cols * 4 rows
+        return 8;                 // 2 cols * 4 rows
+    }
+
+    function toggleShowAllPerfumes() {
+        showAllPerfumes = !showAllPerfumes;
+        applyPerfumeFilters();
+    }
+
+    function toggleShowAllAccessories() {
+        showAllAccessories = !showAllAccessories;
+        applyAccessoryFilters();
+    }
 
     function filterPerfumesCategory(category, targetBtn) {
         currentPerfumeCategory = category;
@@ -1538,17 +1682,21 @@
 
     function applyPerfumeFilters() {
         const query = (document.getElementById('perfume-search-input')?.value || '').trim().toLowerCase();
-        let matchCount = 0;
+        const limit = getGiftGridInitialLimit();
+        const isFiltering = Boolean(query || currentPerfumeCategory !== 'all' || currentPerfumeBrand !== 'all' || currentPerfumeGrade !== 'all');
+        const matchedCards = [];
 
         document.querySelectorAll('.product-gift-card[data-perfume-id]').forEach(card => {
             const name = (card.dataset.perfumeName || '').toLowerCase();
             const gender = card.dataset.gender || 'unisex';
             const isOriental = card.dataset.isOriental === 'true';
             const brand = (card.dataset.brand || '').toLowerCase();
+            const brandAr = (card.dataset.brandAr || '').toLowerCase();
+            const brandEn = (card.dataset.brandEn || '').toLowerCase();
             const hasMaster = (card.dataset.hasMaster === 'true' || card.dataset.hasGrades === 'true');
             const hasOriginal = (card.dataset.hasOriginal === 'true');
 
-            const matchesQuery = !query || name.includes(query) || brand.includes(query);
+            const matchesQuery = !query || name.includes(query) || brand.includes(query) || brandAr.includes(query) || brandEn.includes(query);
 
             let matchesCat = true;
             if (currentPerfumeCategory === 'men') {
@@ -1563,7 +1711,8 @@
 
             let matchesBrand = true;
             if (currentPerfumeBrand !== 'all') {
-                matchesBrand = (brand === currentPerfumeBrand.toLowerCase());
+                const targetB = currentPerfumeBrand.toLowerCase();
+                matchesBrand = (brand === targetB || brandAr === targetB || brandEn === targetB);
             }
 
             let matchesGrade = true;
@@ -1574,21 +1723,41 @@
             }
 
             if (matchesQuery && matchesCat && matchesBrand && matchesGrade) {
-                card.style.display = 'flex';
-                matchCount++;
+                matchedCards.push(card);
             } else {
                 card.style.display = 'none';
             }
         });
 
+        const effectiveLimit = (showAllPerfumes || isFiltering) ? matchedCards.length : limit;
+        matchedCards.forEach((card, idx) => {
+            card.style.display = (idx < effectiveLimit) ? 'flex' : 'none';
+        });
+
+        const wrapEl = document.getElementById('perfumes-show-all-wrap');
+        const labelEl = document.getElementById('perfumes-show-all-label');
+        if (wrapEl && labelEl) {
+            if (!isFiltering && matchedCards.length > limit) {
+                wrapEl.classList.remove('hidden');
+                if (showAllPerfumes) {
+                    labelEl.textContent = 'عرض أقل (4 صفوف فقط)';
+                } else {
+                    const remaining = matchedCards.length - limit;
+                    labelEl.textContent = `إظهار جميع العطور في المتجر (+${remaining} عطر إضافي — الإجمالي ${matchedCards.length})`;
+                }
+            } else {
+                wrapEl.classList.add('hidden');
+            }
+        }
+
         const noMatchEl = document.getElementById('perfume-search-no-match');
         if (noMatchEl) {
-            noMatchEl.style.display = (matchCount === 0) ? 'block' : 'none';
+            noMatchEl.style.display = (matchedCards.length === 0) ? 'block' : 'none';
         }
     }
 
-    // Step 2: Live Filtering for Accessories
-    let currentAccessoryCategory = 'all';
+    // Step 2: Live Filtering for Accessories + 4-Row Initial Display
+    var currentAccessoryCategory = 'all';
 
     function filterAccessoriesCategory(category, targetBtn) {
         currentAccessoryCategory = category;
@@ -1604,7 +1773,9 @@
 
     function applyAccessoryFilters() {
         const query = (document.getElementById('acc-search-input')?.value || '').trim().toLowerCase();
-        let matchCount = 0;
+        const limit = getGiftGridInitialLimit();
+        const isFiltering = Boolean(query || currentAccessoryCategory !== 'all');
+        const matchedCards = [];
 
         document.querySelectorAll('.product-gift-card[data-accessory-id]').forEach(card => {
             const title = (card.dataset.title || '').toLowerCase();
@@ -1614,16 +1785,36 @@
             const matchesCat = (currentAccessoryCategory === 'all' || cat === currentAccessoryCategory);
 
             if (matchesQuery && matchesCat) {
-                card.style.display = 'flex';
-                matchCount++;
+                matchedCards.push(card);
             } else {
                 card.style.display = 'none';
             }
         });
 
+        const effectiveLimit = (showAllAccessories || isFiltering) ? matchedCards.length : limit;
+        matchedCards.forEach((card, idx) => {
+            card.style.display = (idx < effectiveLimit) ? 'flex' : 'none';
+        });
+
+        const wrapEl = document.getElementById('accessories-show-all-wrap');
+        const labelEl = document.getElementById('accessories-show-all-label');
+        if (wrapEl && labelEl) {
+            if (!isFiltering && matchedCards.length > limit) {
+                wrapEl.classList.remove('hidden');
+                if (showAllAccessories) {
+                    labelEl.textContent = 'عرض أقل (4 صفوف فقط)';
+                } else {
+                    const remaining = matchedCards.length - limit;
+                    labelEl.textContent = `إظهار جميع الملحقات في المتجر (+${remaining} منتج إضافي — الإجمالي ${matchedCards.length})`;
+                }
+            } else {
+                wrapEl.classList.add('hidden');
+            }
+        }
+
         const noMatchEl = document.getElementById('acc-search-no-match');
         if (noMatchEl) {
-            noMatchEl.style.display = (matchCount === 0) ? 'block' : 'none';
+            noMatchEl.style.display = (matchedCards.length === 0) ? 'block' : 'none';
         }
     }
 
@@ -1650,14 +1841,30 @@
         if (searchInp) searchInp.value = '';
         const accSearchInp = document.getElementById('acc-search-input');
         if (accSearchInp) accSearchInp.value = '';
+        const gradesEl = document.getElementById('preselected-grades-data');
+        if (gradesEl) {
+            try {
+                const preGrades = JSON.parse(gradesEl.textContent || '{}');
+                Object.entries(preGrades).forEach(([pid, g]) => {
+                    if (g === 'master' || g === 'original') {
+                        setPerfumeGrade(pid, g, false, false);
+                    }
+                });
+            } catch (e) {}
+        }
         if (currentPerfumeGrade && currentPerfumeGrade !== 'all') {
-            onGlobalGradeChanged(currentPerfumeGrade);
+            onGlobalGradeChanged(currentPerfumeGrade, null, false);
         } else {
             applyPerfumeFilters();
         }
+        applyAccessoryFilters();
         updateSelectionState();
         triggerLiveCalculation();
         updateLiveCardPreview();
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('accessory_id') && document.querySelectorAll('.perfume-checkbox:checked').length === 0) {
+            goToStep(2);
+        }
     }
 
     if (document.readyState === 'loading') {

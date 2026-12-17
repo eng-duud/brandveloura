@@ -57,14 +57,26 @@ def _get_wrapping_fee(settings_obj):
     return Decimal(str(fee))
 
 
+def _normalize_product_grade(product, requested_grade=''):
+    """تطبيع درجة المنتج مع التسمية والسعر الفعلي المتوفر في قاعدة البيانات."""
+    if not product.has_grades:
+        return '', '', product.price_yer or Decimal('0.00')
+    g = str(requested_grade or '').strip().lower()
+    if g == 'master' and product.price_master_yer:
+        return 'master', 'ماستر (طبق الأصل)', product.price_master_yer
+    if g == 'original' and product.price_original_yer:
+        return 'original', 'أصلي 100%', product.price_original_yer
+    if product.price_original_yer:
+        return 'original', 'أصلي 100%', product.price_original_yer
+    if product.price_master_yer:
+        return 'master', 'ماستر (طبق الأصل)', product.price_master_yer
+    return '', '', product.price_yer or Decimal('0.00')
+
+
 def _resolve_product_unit_price(product, grade=''):
     """حساب سعر الوحدة الحي للمنتج مع التحقق الإلزامي من تفعيل الدرجات (has_grades)"""
-    if product.has_grades:
-        if grade == 'master' and product.price_master_yer:
-            return product.price_master_yer
-        if (grade == 'original' or not grade) and product.price_original_yer:
-            return product.price_original_yer
-    return product.price_yer or Decimal('0.00')
+    _, _, unit_price = _normalize_product_grade(product, grade)
+    return unit_price
 
 
 def _resolve_cart_pricing(cart):

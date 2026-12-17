@@ -44,9 +44,18 @@
             </div>
 
             <!-- Title in Arabic -->
-            <h3 class="font-bold text-slate-900 text-xs sm:text-[13px] group-hover:text-brand-600 transition-colors line-clamp-2 leading-snug text-right min-h-[2.2rem]">
+            <h3 class="font-bold text-slate-900 text-xs sm:text-[13px] group-hover:text-brand-600 transition-colors line-clamp-2 leading-snug text-right min-h-[2.1rem]">
                 {{ product.name_ar }}
             </h3>
+            <!-- Brand Subtitle Badge under Product Name -->
+            {% if product.effective_brand_name %}
+            <div class="mt-1 flex items-center gap-1">
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50/90 border border-pink-200/80 text-[10px] font-bold text-brand-700 tracking-wide truncate max-w-full">
+                    <i data-lucide="award" class="w-2.5 h-2.5 text-brand-500 shrink-0"></i>
+                    <span class="truncate">{{ product.effective_brand_name }}</span>
+                </span>
+            </div>
+            {% endif %}
         </div>
 
         <!-- Single-Row Price Hierarchy (Adapts to Active Currency YER / SAR) -->
@@ -108,7 +117,7 @@
             نفد من المخزون
         </button>
         {% else %}
-        <form hx-post="{% url 'store:cart_add' %}" hx-target="#cart-badge-container" class="w-full">
+        <form hx-post="{% url 'store:cart_add' %}" hx-target="#cart-badge-container" hx-disabled-elt="find button[type='submit']" class="w-full bv-add-to-cart-form" data-product-id="{{ product.id }}" data-product-name="{{ product.name_ar }}">
             <input type="hidden" name="product_id" value="{{ product.id }}">
             <input type="hidden" name="quantity" value="1">
             {% if product.has_grades %}
@@ -116,13 +125,11 @@
             {% endif %}
             <button 
                 type="submit" 
-                hx-disabled-elt="this"
                 aria-label="إضافة {{ product.name_ar }} إلى السلة"
-                class="w-full h-10 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 shadow-xs cursor-pointer active:scale-98 disabled:opacity-50"
-                hx-on::after-request="if(event.detail.successful && event.detail.xhr.getResponseHeader('HX-Trigger') === 'cartUpdated') showToast('تمت إضافة {{ product.name_ar|escapejs }} للسلة');"
+                class="bv-add-to-cart-btn w-full h-10 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 shadow-xs cursor-pointer active:scale-98 disabled:opacity-50"
             >
-                <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
-                <span>أضف للسلة</span>
+                <i data-lucide="shopping-bag" class="w-3.5 h-3.5 bv-atc-icon"></i>
+                <span class="bv-atc-label">أضف للسلة</span>
             </button>
         </form>
         {% endif %}

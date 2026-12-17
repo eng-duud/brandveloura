@@ -17,6 +17,7 @@ from .helpers import (
     _get_wrapping_fee,
     _is_htmx_partial,
     _live_cart_item_price,
+    _normalize_product_grade,
     _parse_int_id,
     _resolve_cart_pricing,
     _resolve_product_unit_price,
@@ -205,17 +206,8 @@ def cart_add(request):
         response['HX-Trigger'] = 'outOfStock'
         return response
 
-    grade_label = ''
-    if product.has_grades:
-        if grade == 'master' and product.price_master_yer:
-            grade_label = 'ماستر (طبق الأصل)'
-        elif (grade == 'original' or not grade) and product.price_original_yer:
-            grade_label = 'أصلي 100%'
-            grade = 'original'
-    else:
-        grade = ''
-
-    unit_price = float(_resolve_product_unit_price(product, grade))
+    grade, grade_label, unit_price_dec = _normalize_product_grade(product, grade)
+    unit_price = float(unit_price_dec)
 
     parts = [p for p in [grade_label, variant_info] if p]
     combined_variant = ' | '.join(parts)

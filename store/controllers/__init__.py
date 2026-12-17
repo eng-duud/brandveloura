@@ -22,6 +22,7 @@ from .catalog import (
     product_detail_view,
     product_list_view,
     product_quick_view,
+    search_suggestions_api,
     watches_catalog_view,
 )
 from .cart import (

@@ -143,7 +143,7 @@
                                 type="text" 
                                 name="customer_name" 
                                 id="personal_customer_name"
-                                value="{% if user.is_authenticated %}{{ user.get_full_name|default:user.username }}{% endif %}"
+                                value="{{ form_values.customer_name }}"
                                 placeholder="الاسم الكامل" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                                 {% if is_gift_active %}disabled{% else %}required{% endif %}
@@ -156,7 +156,7 @@
                                 type="tel" 
                                 name="customer_phone" 
                                 id="personal_customer_phone"
-                                value="{% if user_profile and user_profile.phone %}{{ user_profile.phone }}{% endif %}"
+                                value="{{ form_values.customer_phone }}"
                                 placeholder="مثال: 770000000" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 text-right font-num"
                                 dir="ltr"
@@ -170,7 +170,7 @@
                                 type="email" 
                                 name="customer_email" 
                                 id="personal_customer_email"
-                                value="{% if user.is_authenticated %}{{ user.email }}{% endif %}"
+                                value="{{ form_values.customer_email }}"
                                 placeholder="name@example.com" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                                 {% if is_gift_active %}disabled{% endif %}
@@ -193,7 +193,7 @@
                                 {% if is_gift_active %}disabled{% else %}required{% endif %}
                             >
                                 {% for zone in shipping_zones %}
-                                <option value="{{ zone.id }}" {% if user_profile and user_profile.preferred_city == zone.city_name %}selected{% elif forloop.first %}selected{% endif %}>
+                                <option value="{{ zone.id }}" {% if zone.id == selected_city_id %}selected{% endif %}>
                                     {{ zone.city_name }} (التوصيل: {% if zone.delivery_fee_yer == 0 %}مجاناً{% else %}{{ zone.delivery_fee_yer|floatformat:0 }} ر.ي{% endif %})
                                 </option>
                                 {% endfor %}
@@ -206,7 +206,7 @@
                                 type="text" 
                                 name="shipping_address" 
                                 id="personal_shipping_address"
-                                value="{% if user_profile and user_profile.shipping_address %}{{ user_profile.shipping_address }}{% endif %}"
+                                value="{{ form_values.personal_shipping_address }}"
                                 placeholder="مثال: شارع حدة - بالقرب من مركز الكميم" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                                 {% if is_gift_active %}disabled{% else %}required{% endif %}
@@ -223,7 +223,7 @@
                             placeholder="أي توجيهات محددة تخص موعد الاستلام أو معالم الموقع..." 
                             class="w-full bg-white border border-pink-200 rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                             {% if is_gift_active %}disabled{% endif %}
-                        ></textarea>
+                        >{{ form_values.customer_notes }}</textarea>
                     </div>
                 </div>
             </div>
@@ -257,7 +257,7 @@
                                 type="text" 
                                 name="customer_name" 
                                 id="gift_customer_name"
-                                value="{% if user.is_authenticated %}{{ user.get_full_name|default:user.username }}{% endif %}"
+                                value="{{ form_values.customer_name }}"
                                 placeholder="اسم صاحب الطلب" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                                 {% if is_gift_active %}required{% else %}disabled{% endif %}
@@ -270,7 +270,7 @@
                                 type="tel" 
                                 name="customer_phone" 
                                 id="gift_customer_phone"
-                                value="{% if user_profile and user_profile.phone %}{{ user_profile.phone }}{% endif %}"
+                                value="{{ form_values.customer_phone }}"
                                 placeholder="مثال: 966500000000 أو 770000000" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 text-right font-num"
                                 dir="ltr"
@@ -284,7 +284,7 @@
                                 type="email" 
                                 name="customer_email" 
                                 id="gift_customer_email"
-                                value="{% if user.is_authenticated %}{{ user.email }}{% endif %}"
+                                value="{{ form_values.customer_email }}"
                                 placeholder="name@example.com" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                                 {% if not is_gift_active %}disabled{% endif %}
@@ -310,7 +310,7 @@
                                 type="text" 
                                 name="recipient_name" 
                                 id="gift_recipient_name"
-                                value="{{ gift_data.recipient_name|default:'' }}"
+                                value="{{ form_values.recipient_name }}"
                                 placeholder="الاسم الكامل للمستلم" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                                 {% if is_gift_active %}required{% else %}disabled{% endif %}
@@ -323,7 +323,7 @@
                                 type="tel" 
                                 name="recipient_phone" 
                                 id="gift_recipient_phone"
-                                value="{{ gift_data.recipient_phone|default:'' }}"
+                                value="{{ form_values.recipient_phone }}"
                                 placeholder="مثال: 770000000" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 text-right font-num"
                                 dir="ltr"
@@ -345,7 +345,7 @@
                                 {% if is_gift_active %}required{% else %}disabled{% endif %}
                             >
                                 {% for zone in shipping_zones %}
-                                <option value="{{ zone.id }}" {% if user_profile and user_profile.preferred_city == zone.city_name %}selected{% elif forloop.first %}selected{% endif %}>
+                                <option value="{{ zone.id }}" {% if zone.id == selected_city_id %}selected{% endif %}>
                                     {{ zone.city_name }} (التوصيل: {% if zone.delivery_fee_yer == 0 %}مجاناً{% else %}{{ zone.delivery_fee_yer|floatformat:0 }} ر.ي{% endif %})
                                 </option>
                                 {% endfor %}
@@ -358,6 +358,7 @@
                                 type="text" 
                                 name="shipping_address" 
                                 id="gift_shipping_address"
+                                value="{{ form_values.gift_shipping_address }}"
                                 placeholder="مثال: صنعاء - حدة - بالقرب من جولة الرويشان" 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                                 {% if is_gift_active %}required{% else %}disabled{% endif %}
@@ -370,7 +371,7 @@
                                 type="date" 
                                 name="preferred_delivery_date" 
                                 id="gift_preferred_delivery_date"
-                                value="{{ gift_data.preferred_delivery_date|default:'' }}"
+                                value="{{ form_values.preferred_delivery_date }}"
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 font-num"
                                 {% if not is_gift_active %}disabled{% endif %}
                             >
@@ -382,6 +383,7 @@
                                 type="text" 
                                 name="customer_notes" 
                                 id="gift_customer_notes"
+                                value="{{ form_values.customer_notes }}"
                                 placeholder="مثال: التسليم في الفترة المسائية..." 
                                 class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500"
                                 {% if not is_gift_active %}disabled{% endif %}
@@ -409,7 +411,7 @@
                                     type="text" 
                                     name="gift_card_sender" 
                                     id="gift_card_sender"
-                                    value="{{ gift_data.gift_card_sender|default:'' }}"
+                                    value="{{ form_values.gift_card_sender }}"
                                     placeholder="اسمك الذي سيظهر بالبطاقة" 
                                     class="w-full h-9 bg-white border border-pink-200 rounded-lg px-2.5 text-xs text-slate-900 focus:outline-none focus:border-brand-500"
                                     {% if not is_gift_active %}disabled{% endif %}
@@ -421,7 +423,7 @@
                                     type="text" 
                                     name="gift_card_recipient" 
                                     id="gift_card_recipient"
-                                    value="{% if gift_data.gift_card_recipient %}{{ gift_data.gift_card_recipient }}{% elif gift_data.recipient_name %}{{ gift_data.recipient_name }}{% endif %}"
+                                    value="{{ form_values.gift_card_recipient }}"
                                     placeholder="اسم الشخص بالبطاقة" 
                                     class="w-full h-9 bg-white border border-pink-200 rounded-lg px-2.5 text-xs text-slate-900 focus:outline-none focus:border-brand-500"
                                     {% if not is_gift_active %}disabled{% endif %}
@@ -438,7 +440,7 @@
                                 placeholder="اكتب كلمات الإهداء التي ترغب بتضمينها..." 
                                 class="w-full bg-white border border-pink-200 rounded-lg p-2.5 text-xs text-slate-900 focus:outline-none focus:border-brand-500 resize-none"
                                 {% if not is_gift_active %}disabled{% endif %}
-                            >{{ gift_data.gift_card_message|default:'' }}</textarea>
+                            >{{ form_values.gift_card_message }}</textarea>
                         </div>
                     </div>
 
@@ -450,7 +452,7 @@
                                 id="gift-wrapping-checkbox" 
                                 name="is_luxury_gift_wrapping" 
                                 value="true"
-                                {% if is_luxury_gift_wrapping or gift_data.is_luxury_gift_wrapping %}checked{% endif %}
+                                {% if is_luxury_gift_wrapping %}checked{% endif %}
                                 hx-get="{% url 'store:get_shipping_fee' %}" 
                                 hx-include="#checkout-form"
                                 hx-target="#checkout-totals" 
@@ -482,7 +484,7 @@
                                 name="hide_invoice_prices" 
                                 id="hide_invoice_prices_checkbox"
                                 value="true"
-                                {% if gift_data.hide_invoice_prices or not gift_data %}checked{% endif %}
+                                {% if form_values.hide_invoice_prices %}checked{% endif %}
                                 class="w-4 h-4 text-brand-500 rounded focus:ring-brand-500 cursor-pointer"
                                 {% if not is_gift_active %}disabled{% endif %}
                             >
@@ -511,19 +513,68 @@
                     </h3>
                 </div>
 
-                <!-- Payment Select Dropdown -->
+                <!-- Payment Method Visual Large Colorful Cards + Hidden Synced Select -->
                 <input type="hidden" name="payment_currency_selected" id="payment_currency_selected_input" data-active-currency="{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}" value="{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1.5">
-                        اختر طريقة الدفع:
+                <div class="space-y-2.5">
+                    <label for="payment-method-select" class="block text-sm font-black text-slate-900">
+                        اختر طريقة الدفع المناسبة لك:
                     </label>
-                    <div class="relative">
+
+                    <!-- Large Colorful Payment Option Cards -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="payment-method-cards-grid" role="radiogroup" aria-label="طرق الدفع">
+                        {% for method in payment_methods %}
+                        <button
+                            type="button"
+                            id="payment-option-btn-{{ method.id }}"
+                            data-method-id="{{ method.id }}"
+                            data-method-theme="{% if method.is_cod %}emerald{% elif method.bank_country == 'SA' or method.currency == 'SAR' %}amber{% elif method.currency == 'BOTH' %}purple{% else %}brand{% endif %}"
+                            onclick="selectPaymentMethodCard('{{ method.id }}')"
+                            class="payment-method-option-card w-full text-right p-4 sm:p-4.5 rounded-2xl border-2 transition-all duration-200 cursor-pointer flex items-center gap-3.5 shadow-xs active:scale-[0.99] {% if method.id == selected_payment_id %}{% if method.is_cod %}border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/30 shadow-md{% elif method.bank_country == 'SA' or method.currency == 'SAR' %}border-amber-500 bg-amber-50 ring-2 ring-amber-400/30 shadow-md{% elif method.currency == 'BOTH' %}border-purple-600 bg-purple-50 ring-2 ring-purple-500/30 shadow-md{% else %}border-brand-600 bg-pink-50 ring-2 ring-brand-500/30 shadow-md{% endif %}{% else %}border-pink-200 bg-white hover:border-brand-400 hover:bg-pink-50/40{% endif %}"
+                        >
+                            <!-- Colored Large Icon Badge -->
+                            <div class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 shadow-xs {% if method.is_cod %}bg-emerald-600 text-white{% elif method.bank_country == 'SA' or method.currency == 'SAR' %}bg-amber-500 text-white{% elif method.currency == 'BOTH' %}bg-purple-600 text-white{% else %}bg-brand-600 text-white{% endif %}">
+                                {% if method.is_cod %}
+                                <i data-lucide="banknote" class="w-6 h-6"></i>
+                                {% elif method.bank_country == 'SA' or method.currency == 'SAR' %}
+                                <i data-lucide="landmark" class="w-6 h-6"></i>
+                                {% else %}
+                                <i data-lucide="wallet" class="w-6 h-6"></i>
+                                {% endif %}
+                            </div>
+
+                            <!-- Method Title & Currency Tag -->
+                            <div class="flex-1 min-w-0">
+                                <span class="font-black text-slate-950 text-sm sm:text-base block leading-snug truncate">
+                                    {{ method.provider_name }}
+                                </span>
+                                <span class="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold {% if method.is_cod %}bg-emerald-100 text-emerald-800{% elif method.bank_country == 'SA' or method.currency == 'SAR' %}bg-amber-100 text-amber-900{% elif method.currency == 'BOTH' %}bg-purple-100 text-purple-800{% else %}bg-pink-100 text-brand-800{% endif %}">
+                                    {% if method.bank_country == 'SA' %}
+                                        تحويل بالسعودي (SAR)
+                                    {% elif method.is_cod %}
+                                        الدفع عند الاستلام
+                                    {% elif method.currency == 'BOTH' %}
+                                        يمني وسعودي (YER / SAR)
+                                    {% else %}
+                                        محفظة / تحويل باليمني
+                                    {% endif %}
+                                </span>
+                            </div>
+
+                            <!-- Selected Indicator Circle -->
+                            <span class="payment-option-check w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition {% if method.id == selected_payment_id %}bg-brand-600 border-brand-600 text-white{% else %}border-slate-300 bg-white text-transparent{% endif %}">
+                                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                            </span>
+                        </button>
+                        {% endfor %}
+                    </div>
+
+                    <!-- Synced Native Select (kept for form submission & accessibility compatibility) -->
+                    <div class="sr-only">
                         <select 
                             id="payment-method-select" 
                             name="payment_method" 
                             required 
                             onchange="onPaymentMethodSelect(this.value)"
-                            class="w-full h-10.5 bg-white border border-pink-200 rounded-xl px-3 text-xs font-bold text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 cursor-pointer shadow-2xs"
                         >
                             <option value="" disabled>— اختر طريقة الدفع —</option>
                             {% for method in payment_methods %}
@@ -532,16 +583,9 @@
                                 data-currency="{{ method.currency }}"
                                 data-country="{{ method.bank_country }}"
                                 data-iscod="{{ method.is_cod|yesno:'true,false' }}"
-                                {% if forloop.first %}selected{% endif %}
+                                {% if method.id == selected_payment_id %}selected{% endif %}
                             >
-                                {{ method.provider_name }} 
-                                {% if method.bank_country == 'SA' %}
-                                    (تحويل بالسعودي)
-                                {% elif method.is_cod %}
-                                    (الدفع عند الاستلام)
-                                {% elif method.currency == 'YER' %}
-                                    (تحويل باليمني)
-                                {% endif %}
+                                {{ method.provider_name }}
                             </option>
                             {% endfor %}
                         </select>
@@ -558,7 +602,7 @@
                         data-country="{{ method.bank_country }}"
                         data-iscod="{{ method.is_cod|yesno:'true,false' }}"
                         data-selected-currency="{% if method.is_cod %}YER{% elif method.currency == 'SAR' or method.bank_country == 'SA' %}SAR{% elif method.currency == 'YER' %}YER{% elif active_currency == 'SAR' %}SAR{% else %}YER{% endif %}"
-                        class="payment-detail-card {% if not forloop.first %}hidden{% endif %} rounded-2xl p-4 sm:p-5 border border-pink-200 bg-pink-50/20 space-y-3 transition-all duration-300 shadow-2xs"
+                        class="payment-detail-card {% if method.id != selected_payment_id %}hidden{% endif %} rounded-2xl p-4 sm:p-5 border border-pink-200 bg-pink-50/20 space-y-3 transition-all duration-300 shadow-2xs"
                     >
                         <!-- Method Title Header -->
                         <div class="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-pink-100">
@@ -671,11 +715,30 @@
                         </div>
                         {% endif %}
 
-                        <!-- Beneficiary Account Holder Name -->
+                        <!-- Beneficiary Account Holder Name (High-Visibility Highlighted Card) -->
                         {% if method.account_holder_name %}
-                        <div class="flex items-center justify-between text-[11px] text-slate-600 px-1">
-                            <span class="font-medium text-slate-400">اسم صاحب الحساب:</span>
-                            <span class="font-bold text-slate-900">{{ method.account_holder_name }}</span>
+                        <div class="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-amber-50 via-yellow-50 to-amber-50 border-2 border-amber-400 shadow-sm flex items-center justify-between gap-3 flex-wrap">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                    <i data-lucide="user-check" class="w-5 h-5"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <span class="text-[11px] font-extrabold text-amber-800 block leading-tight">
+                                        اسم صاحب الحساب (تأكد من الاسم قبل التحويل):
+                                    </span>
+                                    <span id="holder-name-{{ method.id }}" class="font-black text-amber-950 text-base sm:text-lg tracking-wide block mt-0.5 select-all">
+                                        {{ method.account_holder_name }}
+                                    </span>
+                                </div>
+                            </div>
+                            <button 
+                                type="button" 
+                                onclick="copyToClipboard('holder-name-{{ method.id }}', this); event.stopPropagation();" 
+                                class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
+                            >
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                <span>نسخ الاسم</span>
+                            </button>
                         </div>
                         {% endif %}
 
@@ -715,16 +778,16 @@
                         <span id="payment-proof-badge" class="px-2 py-0.5 rounded-full bg-rose-50 text-brand-700 text-[10px] font-bold border border-pink-200">مطلوب للتحويل البنكي</span>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">صورة إشعار / سند التحويل</label>
+                            <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5">صورة إشعار / سند التحويل</label>
                             <input 
                                 type="file" 
                                 id="payment-receipt-input"
                                 name="payment_receipt" 
                                 accept="image/*,.pdf,application/pdf"
                                 onchange="previewReceiptImage(event)"
-                                class="w-full text-xs text-slate-500 file:mr-0 file:ml-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-[11px] file:font-bold file:bg-brand-500 file:text-white hover:file:bg-brand-600 file:cursor-pointer cursor-pointer border border-pink-200 rounded-xl bg-white p-1 h-10"
+                                class="w-full text-xs sm:text-sm text-slate-600 file:mr-0 file:ml-2.5 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-brand-600 file:text-white hover:file:bg-brand-700 file:cursor-pointer cursor-pointer border-2 border-pink-200 focus:border-brand-500 rounded-2xl bg-pink-50/30 p-1.5 h-12"
                             >
                             <div id="receipt-preview-container" class="hidden mt-2 p-2 bg-white rounded-lg border border-pink-200 flex items-center gap-2.5 shadow-2xs">
                                 <img id="receipt-preview-img" src="" alt="معاينة السند" class="w-12 h-12 object-cover rounded border border-pink-200 shrink-0">
@@ -736,12 +799,14 @@
                         </div>
 
                         <div>
-                            <label class="block text-xs font-bold text-slate-700 mb-1">رقم الحوالة أو المرجع المصرفي</label>
+                            <label class="block text-xs sm:text-sm font-bold text-slate-800 mb-1.5">رقم الحوالة أو المرجع المصرفي</label>
                             <input 
                                 type="text" 
+                                id="payment-reference-input"
                                 name="payment_reference_no" 
+                                value="{{ form_values.payment_reference_no }}"
                                 placeholder="مثال: 948201482" 
-                                class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs font-bold text-slate-900 transition font-num focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                                class="w-full h-12 bg-white border-2 border-pink-200 rounded-2xl px-4 text-sm font-bold text-slate-900 transition font-num focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
                             >
                         </div>
                     </div>
@@ -937,7 +1002,55 @@
         }
     }
 
+    function selectPaymentMethodCard(methodId) {
+        const selectEl = document.getElementById('payment-method-select');
+        if (selectEl) {
+            selectEl.value = String(methodId);
+        }
+        onPaymentMethodSelect(methodId);
+    }
+
+    function updatePaymentOptionCardStyles(activeMethodId) {
+        const activeIdStr = String(activeMethodId || '');
+        const themeClasses = {
+            emerald: ['border-emerald-600', 'bg-emerald-50', 'ring-2', 'ring-emerald-500/30', 'shadow-md'],
+            amber: ['border-amber-500', 'bg-amber-50', 'ring-2', 'ring-amber-400/30', 'shadow-md'],
+            purple: ['border-purple-600', 'bg-purple-50', 'ring-2', 'ring-purple-500/30', 'shadow-md'],
+            brand: ['border-brand-600', 'bg-pink-50', 'ring-2', 'ring-brand-500/30', 'shadow-md'],
+        };
+        const allActiveClasses = [
+            'border-emerald-600', 'bg-emerald-50', 'ring-emerald-500/30',
+            'border-amber-500', 'bg-amber-50', 'ring-amber-400/30',
+            'border-purple-600', 'bg-purple-50', 'ring-purple-500/30',
+            'border-brand-600', 'bg-pink-50', 'ring-brand-500/30',
+            'ring-2', 'shadow-md'
+        ];
+        const idleClasses = ['border-pink-200', 'bg-white', 'hover:border-brand-400', 'hover:bg-pink-50/40'];
+
+        document.querySelectorAll('.payment-method-option-card').forEach(btn => {
+            const isSelected = btn.dataset.methodId === activeIdStr;
+            const theme = btn.dataset.methodTheme || 'brand';
+            btn.classList.remove(...allActiveClasses, ...idleClasses);
+            if (isSelected) {
+                btn.classList.add(...(themeClasses[theme] || themeClasses.brand));
+                btn.setAttribute('aria-checked', 'true');
+            } else {
+                btn.classList.add(...idleClasses);
+                btn.setAttribute('aria-checked', 'false');
+            }
+            const checkEl = btn.querySelector('.payment-option-check');
+            if (checkEl) {
+                if (isSelected) {
+                    checkEl.className = 'payment-option-check w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition bg-brand-600 border-brand-600 text-white';
+                } else {
+                    checkEl.className = 'payment-option-check w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition border-slate-300 bg-white text-transparent';
+                }
+            }
+        });
+    }
+
     function onPaymentMethodSelect(methodId) {
+        updatePaymentOptionCardStyles(methodId);
         document.querySelectorAll('.payment-detail-card').forEach(card => {
             card.classList.add('hidden');
         });
@@ -1027,7 +1140,30 @@
 
         const checkoutForm = document.getElementById('checkout-form');
         if (checkoutForm) {
-            checkoutForm.addEventListener('submit', function() {
+            checkoutForm.addEventListener('submit', function(e) {
+                const selectEl = document.getElementById('payment-method-select');
+                const opt = (selectEl && selectEl.selectedIndex >= 0) ? selectEl.options[selectEl.selectedIndex] : null;
+                const isCod = opt ? (opt.getAttribute('data-iscod') === 'true') : false;
+                if (opt && opt.value && !isCod) {
+                    const receiptInput = document.getElementById('payment-receipt-input');
+                    const refInput = document.getElementById('payment-reference-input');
+                    const hasReceipt = Boolean(receiptInput && receiptInput.files && receiptInput.files.length > 0);
+                    const hasRef = Boolean(refInput && refInput.value.trim());
+                    if (!hasReceipt && !hasRef) {
+                        e.preventDefault();
+                        const proofBox = document.getElementById('payment-proof-box');
+                        if (proofBox) {
+                            proofBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            proofBox.classList.add('ring-2', 'ring-rose-500', 'border-rose-400');
+                            setTimeout(() => proofBox.classList.remove('ring-2', 'ring-rose-500', 'border-rose-400'), 3000);
+                        }
+                        if (typeof showToast === 'function') {
+                            showToast('يرجى إرفاق صورة السند أو إدخال رقم الحوالة قبل تأكيد الطلب', 'error');
+                        }
+                        if (refInput) refInput.focus();
+                        return false;
+                    }
+                }
                 const btn = document.getElementById('submit-order-btn');
                 if (btn && !btn.disabled) {
                     btn.disabled = true;

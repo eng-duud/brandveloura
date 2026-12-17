@@ -106,7 +106,19 @@
                 <div class="p-4 rounded-2xl bg-gradient-to-r from-pink-50/70 to-purple-50/40 border border-pink-200 flex flex-wrap items-center justify-between gap-4">
                     <div>
                         <span class="text-xs text-slate-500 block mb-0.5">سعر الباقة المتكاملة:</span>
-                        <div class="flex items-baseline gap-2">
+                        <div class="flex items-baseline gap-2 flex-wrap">
+                            {% if active_currency == 'SAR' %}
+                            <span class="text-2xl sm:text-3xl font-black text-slate-950 font-num">
+                                {{ bundle.price_sar }}
+                            </span>
+                            <span class="text-sm font-bold text-slate-600">ريال سعودي</span>
+
+                            {% if bundle.compare_at_price_sar %}
+                            <span class="text-sm text-slate-400 line-through mr-2 font-num">
+                                {{ bundle.compare_at_price_sar }} ر.س
+                            </span>
+                            {% endif %}
+                            {% else %}
                             <span class="text-2xl sm:text-3xl font-black text-slate-950 font-num">
                                 {{ bundle.price_yer|floatformat:0 }}
                             </span>
@@ -117,14 +129,31 @@
                                 {{ bundle.compare_at_price_yer|floatformat:0 }} ر.ي
                             </span>
                             {% endif %}
+                            {% endif %}
                         </div>
+                        {% if savings_yer and savings_yer > 0 %}
+                        <p class="text-[11px] font-bold text-emerald-700 mt-1 font-num">
+                            {% if active_currency == 'SAR' %}
+                            قيمة المحتويات منفردة: {{ items_total_sar }} ر.س — وفّرت {{ savings_sar }} ر.س
+                            {% else %}
+                            قيمة المحتويات منفردة: {{ items_total_yer|floatformat:0 }} ر.ي — وفّرت {{ savings_yer|floatformat:0 }} ر.ي
+                            {% endif %}
+                        </p>
+                        {% endif %}
                     </div>
 
                     <div class="text-left bg-white px-3.5 py-2 rounded-xl border border-pink-200 shadow-2xs">
+                        {% if active_currency == 'SAR' %}
+                        <span class="text-[11px] text-slate-500 block">المعادل بالريال اليمني:</span>
+                        <span class="text-base font-black text-emerald-800 font-num">
+                            {{ bundle.price_yer|floatformat:0 }} ر.ي
+                        </span>
+                        {% else %}
                         <span class="text-[11px] text-slate-500 block">المعادل بالريال السعودي:</span>
                         <span class="text-base font-black text-emerald-800 font-num">
                             {{ bundle.price_sar }} ر.س
                         </span>
+                        {% endif %}
                     </div>
                 </div>
 
@@ -140,7 +169,7 @@
                 <div class="flex items-center justify-between pb-3 border-b border-pink-100">
                     <div class="flex items-center gap-2">
                         <span class="w-7 h-7 rounded-full bg-brand-500 text-white font-bold text-xs flex items-center justify-center font-num">
-                            {{ bundle.items.count }}
+                            {{ bundle.items_count }}
                         </span>
                         <div>
                             <h2 class="font-bold text-slate-900 text-sm sm:text-base">محتويات الباقة المشمولة</h2>
@@ -180,6 +209,11 @@
                                         ({{ item.custom_note }})
                                     </span>
                                     {% endif %}
+                                    {% if item.id in unavailable_item_ids %}
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                        نفد من المخزون
+                                    </span>
+                                    {% endif %}
                                 </div>
                             </div>
                         </div>
@@ -201,11 +235,19 @@
             <div class="bg-white rounded-3xl p-5 sm:p-6 border border-pink-200 shadow-sm space-y-4">
                 <h3 class="font-bold text-slate-900 text-sm">كيف ترغب في إتمام هذه الهدية؟</h3>
 
+                {% if not is_bundle_available %}
+                <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                    <span>عذراً، أحد منتجات هذه الباقة غير متوفر حالياً بالمخزون. يمكنك تخصيص بديل من صانع الهدايا.</span>
+                </div>
+                {% endif %}
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     
                     <!-- 1. Direct Order Button -->
                     <form method="POST" action="{% url 'store:gift_bundle_order_direct' bundle.slug %}">
                         {% csrf_token %}
+                        {% if is_bundle_available %}
                         <button 
                             type="submit" 
                             class="w-full py-4 px-4 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-sm transition flex flex-col items-center justify-center gap-1 cursor-pointer shadow-md hover:shadow-lg active:scale-98"
@@ -216,6 +258,19 @@
                             </div>
                             <span class="text-[11px] font-normal text-pink-100">الانتقال فوراً لبيانات المستلم والدفع</span>
                         </button>
+                        {% else %}
+                        <button 
+                            type="button" 
+                            disabled
+                            class="w-full py-4 px-4 rounded-2xl bg-slate-200 text-slate-500 font-bold text-sm flex flex-col items-center justify-center gap-1 cursor-not-allowed"
+                        >
+                            <div class="flex items-center gap-2">
+                                <i data-lucide="ban" class="w-4 h-4"></i>
+                                <span>غير متوفرة مؤقتاً</span>
+                            </div>
+                            <span class="text-[11px] font-normal text-slate-400">نفد أحد عناصر الباقة</span>
+                        </button>
+                        {% endif %}
                     </form>
 
                     <!-- 2. Customize in Gift Builder -->

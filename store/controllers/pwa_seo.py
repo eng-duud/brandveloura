@@ -247,7 +247,7 @@ def service_worker(request):
             body: 'إشعار جديد من المتجر',
             url: '/',
             icon: '/static/icons/icon-192.png',
-            badge: '/static/icons/icon-192.png',
+            badge: '/static/icons/icon-96.png',
             tag: 'bv-' + Date.now(),
             renotify: true,
             timestamp: Date.now()
@@ -264,10 +264,11 @@ def service_worker(request):
         const options = {
             body: payload.body,
             icon: payload.icon || '/static/icons/icon-192.png',
-            badge: payload.badge || '/static/icons/icon-192.png',
+            badge: payload.badge || '/static/icons/icon-96.png',
             vibrate: [200, 100, 200],
             silent: false,
             renotify: payload.renotify !== false,
+            requireInteraction: false,
             tag: payload.tag || ('bv-' + Date.now()),
             timestamp: payload.timestamp || Date.now(),
             dir: 'rtl',
@@ -325,6 +326,35 @@ def service_worker(request):
                     return clients.openWindow(targetUrl);
                 }
             })
+        );
+    });
+
+    // تجديد اشتراك الإشعارات تلقائياً إذا قام المتصفح بتدوير مفتاح الاشتراك في الخلفية
+    self.addEventListener('pushsubscriptionchange', (event) => {
+        event.waitUntil(
+            fetch('/api/push/vapid-key/')
+                .then((res) => res.json())
+                .then((data) => {
+                    if (!data || !data.publicKey) return;
+                    const padding = '='.repeat((4 - data.publicKey.length % 4) % 4);
+                    const base64 = (data.publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+                    const raw = atob(base64);
+                    const key = new Uint8Array(raw.length);
+                    for (let i = 0; i < raw.length; i++) key[i] = raw.charCodeAt(i);
+                    return self.registration.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: key
+                    });
+                })
+                .then((sub) => {
+                    if (!sub) return;
+                    return clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+                        windowClients.forEach((client) => {
+                            client.postMessage({ type: 'BV_PUSH_RESUBSCRIBE' });
+                        });
+                    });
+                })
+                .catch(() => {})
         );
     });
     """
@@ -466,18 +496,24 @@ def sitemap_xml(request):
                 'changefreq': 'weekly',
             })
 
-        for prod_slug, updated_at in Product.objects.filter(is_active=True).order_by('-updated_at').values_list('slug', 'updated_at'):
-            lastmod = updated_at.strftime('%Y-%m-%d') if updated_at else ''
+        for prod in Product.objects.filter(is_active=True).select_related('brand').prefetch_related('images').order_by('-updated_at'):
+            lastmod = prod.updated_at.strftime('%Y-%m-%d') if prod.updated_at else ''
+            img_url = prod.primary_image_url or ''
+            if img_url.startswith('/'):
+                img_url = f"{base_url}{img_url}"
+            img_title = f"{prod.name_ar} — {prod.effective_brand_name}" if prod.effective_brand_name else prod.name_ar
             urls.append({
-                'loc': f"{base_url}/products/{prod_slug}/",
-                'priority': '0.8',
+                'loc': f"{base_url}/products/{prod.slug}/",
+                'priority': '0.85',
                 'changefreq': 'weekly',
                 'lastmod': lastmod,
+                'image_loc': img_url if img_url.startswith(('http://', 'https://')) else '',
+                'image_title': img_title,
             })
 
         xml_lines = [
             '<?xml version="1.0" encoding="UTF-8"?>',
-            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
         ]
         for u in urls:
             safe_loc = xml_escape(iri_to_uri(u['loc']))
@@ -487,6 +523,12 @@ def sitemap_xml(request):
                 xml_lines.append(f"    <lastmod>{xml_escape(u['lastmod'])}</lastmod>")
             xml_lines.append(f"    <changefreq>{xml_escape(u['changefreq'])}</changefreq>")
             xml_lines.append(f"    <priority>{xml_escape(u['priority'])}</priority>")
+            if u.get('image_loc'):
+                xml_lines.append('    <image:image>')
+                xml_lines.append(f"      <image:loc>{xml_escape(iri_to_uri(u['image_loc']))}</image:loc>")
+                if u.get('image_title'):
+                    xml_lines.append(f"      <image:title>{xml_escape(str(u['image_title']))}</image:title>")
+                xml_lines.append('    </image:image>')
             xml_lines.append('  </url>')
         xml_lines.append('</urlset>')
         return '\n'.join(xml_lines)
@@ -502,12 +544,20 @@ def llms_txt(request):
     settings = StoreSettings.get_settings()
     base_url = _get_canonical_base_url()
 
-    content = f"""# {settings.store_name} — Luxury Store Knowledge File (llms.txt)
+    featured_lines = []
+    for p in Product.objects.filter(is_active=True).select_related('brand').order_by('-is_featured', '-is_best_seller', '-created_at')[:40]:
+        b_label = f" ({p.effective_brand_name})" if p.effective_brand_name else ""
+        en_label = f" / {p.name_en}" if p.name_en else ""
+        featured_lines.append(f"  - {p.name_ar}{en_label}{b_label}: {base_url}/products/{p.slug}/")
+    catalog_preview = "\n".join(featured_lines) if featured_lines else f"  - تصفح الكتالوج الكامل: {base_url}/products/"
 
-> {settings.store_tagline or 'متجر الفخامة الأول للعطور العالمية، الساعات الراقية، ومستحضرات التجميل الأصلية والماستر كواليتي.'}
+    content = f"""# {settings.store_name} (فيلورا | براند فيلورا | Veloura | brandveloura) — Luxury Store Knowledge File (llms.txt)
+
+> {settings.store_tagline or 'متجر فيلورا (براند فيلورا / Brand Veloura) الفاخر للعطور العالمية، الساعات الراقية، ومستحضرات التجميل الأصلية والماستر كواليتي.'}
 
 ## Overview
 - **Brand Name**: {settings.store_name}
+- **Known As / Aliases**: فيلورا, براند فيلورا, متجر فيلورا, veloura, Veloura, brandveloura, Brand Veloura
 - **Website**: {base_url}/
 - **Main Catalog**: {base_url}/products/
 - **Categories**:
@@ -520,6 +570,9 @@ def llms_txt(request):
 - **Payment Methods**: تحويل مصرفي مباشر (الكريمي، التضامن، المحافظ الإلكترونية، ومصرف الراجحي للمغتربين بالسعودي) والدفع عند الاستلام.
 - **Delivery Coverage**: توصيل سريع معتمد لكافة المحافظات والمدن اليمنية خلال 24-48 ساعة.
 - **Customer Support**: WhatsApp: {settings.contact_whatsapp or 'متوفر'} | Phone: {settings.contact_phone or 'متوفر'}
+
+## Featured Perfumes & Products
+{catalog_preview}
 """
     response = HttpResponse(content.strip(), content_type="text/plain; charset=utf-8")
     response['Cache-Control'] = 'public, max-age=86400'

@@ -47,6 +47,7 @@ from .helpers import (
     _get_client_ip,
     _get_safe_redirect,
     _normalize_phone,
+    _normalize_product_grade,
     _yer_to_sar,
 )
 
@@ -587,10 +588,16 @@ def reorder_view(request, order_number):
             bundle = item.bundle
             b_items = list(bundle.items.all())
             if b_items and all(
-                bi.product and bi.product.is_active and bi.product.stock_quantity >= bi.quantity
+                bi.product and bi.product.is_active and bi.quantity > 0 and bi.product.stock_quantity >= bi.quantity
                 for bi in b_items
             ):
                 b_key = f"bundle_{bundle.id}"
+                existing_b_qty = int(cart.get(b_key, {}).get('quantity', 0))
+                max_total_bundles = min(bi.product.stock_quantity // bi.quantity for bi in b_items)
+                avail_bundles = max(0, max_total_bundles - existing_b_qty)
+                qty_to_add = min(max(1, int(item.quantity or 1)), avail_bundles)
+                if qty_to_add <= 0:
+                    continue
                 cart[b_key] = {
                     'product_id': bundle.id,
                     'is_bundle': True,
@@ -599,20 +606,25 @@ def reorder_view(request, order_number):
                     'brand': 'Brand Veloura',
                     'price_yer': float(bundle.price_yer),
                     'image_url': bundle.primary_image_url,
-                    'quantity': cart.get(b_key, {}).get('quantity', 0) + 1,
+                    'quantity': existing_b_qty + qty_to_add,
                     'variant_info': f"باقة جاهزة ({len(b_items)} عناصر)",
                     'grade': '',
                 }
-                added_count += 1
+                added_count += qty_to_add
         elif item.product and item.product.is_active and item.product.stock_quantity > 0:
             prod = item.product
-            grade = 'original' if 'أصلي' in (item.variant_info or '') else ('master' if 'ماستر' in (item.variant_info or '') else '')
-            live_price = float(prod.price_yer)
-            if prod.has_grades:
-                if grade == 'master' and prod.price_master_yer:
-                    live_price = float(prod.price_master_yer)
-                elif grade == 'original' and prod.price_original_yer:
-                    live_price = float(prod.price_original_yer)
+            raw_vi = (item.variant_info or '').strip()
+            req_grade = 'original' if 'أصلي' in raw_vi else ('master' if 'ماستر' in raw_vi else '')
+            grade, grade_label, live_price_dec = _normalize_product_grade(prod, req_grade)
+            live_price = float(live_price_dec)
+
+            if ' | ' in raw_vi and raw_vi.split(' | ', 1)[0] in ('أصلي 100%', 'ماستر (طبق الأصل)'):
+                extra_variant = raw_vi.split(' | ', 1)[1].strip()[:120]
+            elif raw_vi in ('أصلي 100%', 'ماستر (طبق الأصل)', 'ماستر', 'أصلي'):
+                extra_variant = ''
+            else:
+                extra_variant = '' if grade else raw_vi[:120]
+            combined_variant = ' | '.join(p for p in [grade_label, extra_variant] if p)
 
             existing_qty_for_prod = sum(
                 int(v.get('quantity', 0))
@@ -622,9 +634,9 @@ def reorder_view(request, order_number):
             available_to_add = max(0, prod.stock_quantity - existing_qty_for_prod)
             if available_to_add <= 0:
                 continue
-            qty_to_add = min(item.quantity, available_to_add)
+            qty_to_add = min(max(1, int(item.quantity or 1)), available_to_add)
 
-            item_key = f"{prod.id}_{item.variant_info or 'default'}"
+            item_key = f"{prod.id}_{grade}_{extra_variant}".strip('_')
             if item_key in cart:
                 cart[item_key]['quantity'] += qty_to_add
                 cart[item_key]['price_yer'] = live_price
@@ -636,7 +648,7 @@ def reorder_view(request, order_number):
                     'price_yer': live_price,
                     'image_url': prod.primary_image_url or item.product_image_url,
                     'quantity': qty_to_add,
-                    'variant_info': item.variant_info,
+                    'variant_info': combined_variant,
                     'grade': grade,
                 }
             added_count += qty_to_add

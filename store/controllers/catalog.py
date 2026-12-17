@@ -1,9 +1,11 @@
 from decimal import Decimal
+from difflib import SequenceMatcher
+import re
 
 from django.core.cache import cache
 from django.core.paginator import Paginator
-from django.db.models import Count, Q
-from django.http import HttpResponse
+from django.db.models import Case, Count, DecimalField, F, Q, When
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
@@ -12,12 +14,21 @@ from ..cache_service import (
     cache_get,
     cache_get_or_set_safe,
     cache_set,
+    get_namespace_version,
     make_brands_list_key,
     make_catalog_brands_key,
     make_product_gallery_key,
     make_product_related_key,
 )
 from .helpers import _is_htmx_partial
+
+
+_EFFECTIVE_PRICE_EXPR = Case(
+    When(has_grades=True, price_master_yer__isnull=False, price_master_yer__gt=0, then=F('price_master_yer')),
+    When(has_grades=True, price_original_yer__isnull=False, price_original_yer__gt=0, then=F('price_original_yer')),
+    default=F('price_yer'),
+    output_field=DecimalField(max_digits=12, decimal_places=2),
+)
 
 
 def get_home_deferred_context(request):
@@ -388,10 +399,11 @@ def brand_detail_view(request, slug):
             Q(description__icontains=search_query)
         )
 
+    products = products.annotate(effective_price_yer=_EFFECTIVE_PRICE_EXPR)
     if sort_by == 'price_low':
-        products = products.order_by('price_yer')
+        products = products.order_by('effective_price_yer')
     elif sort_by == 'price_high':
-        products = products.order_by('-price_yer')
+        products = products.order_by('-effective_price_yer')
     elif sort_by == 'best_sellers':
         products = products.order_by('-is_best_seller', '-created_at')
     else:
@@ -527,6 +539,8 @@ def product_list_view(request):
             Q(name_ar__icontains=search_query) |
             Q(name_en__icontains=search_query) |
             Q(brand_name__icontains=search_query) |
+            Q(brand__name_ar__icontains=search_query) |
+            Q(brand__name_en__icontains=search_query) |
             Q(description__icontains=search_query)
         )
 
@@ -564,22 +578,32 @@ def product_list_view(request):
             Q(description__icontains='للجنسين')
         )
 
+    products = products.annotate(effective_price_yer=_EFFECTIVE_PRICE_EXPR)
+    active_currency = request.session.get('active_currency', 'YER')
+    exchange_rate = StoreSettings.get_exchange_rate() or Decimal('530.00')
+
     if min_price:
         try:
-            products = products.filter(price_yer__gte=Decimal(min_price))
+            min_val = Decimal(min_price)
+            if active_currency == 'SAR':
+                min_val = min_val * exchange_rate
+            products = products.filter(effective_price_yer__gte=min_val)
         except Exception:
             pass
 
     if max_price:
         try:
-            products = products.filter(price_yer__lte=Decimal(max_price))
+            max_val = Decimal(max_price)
+            if active_currency == 'SAR':
+                max_val = max_val * exchange_rate
+            products = products.filter(effective_price_yer__lte=max_val)
         except Exception:
             pass
 
     if sort_by == 'price_low':
-        products = products.order_by('price_yer')
+        products = products.order_by('effective_price_yer')
     elif sort_by == 'price_high':
-        products = products.order_by('-price_yer')
+        products = products.order_by('-effective_price_yer')
     elif sort_by == 'best_sellers':
         products = products.order_by('-is_best_seller', '-created_at')
     else:
@@ -619,6 +643,8 @@ def product_list_view(request):
         active_filters_count += 1
     if grade_filter:
         active_filters_count += 1
+    if gender_filter:
+        active_filters_count += 1
     if min_price or max_price:
         active_filters_count += 1
     if sort_by and sort_by != 'newest':
@@ -649,6 +675,7 @@ def product_list_view(request):
         'sort_by': sort_by,
         'brand_filter': brand_filter,
         'grade_filter': grade_filter,
+        'gender_filter': gender_filter,
         'min_price': min_price,
         'max_price': max_price,
         'available_brands': available_brands,
@@ -717,3 +744,160 @@ def product_detail_view(request, slug):
         'specifications': product.specifications or {},
     }
     return render(request, 'store/product_detail.html', context)
+
+
+_ARABIC_DIACRITICS_RE = re.compile(r'[\u064B-\u065F\u0670\u0640]')
+
+
+def _normalize_search_text(text):
+    """تطبيع النص العربي والإنجليزي لتحسين المطابقة الجزئية والبحث التقريبي"""
+    if not text:
+        return ''
+    s = _ARABIC_DIACRITICS_RE.sub('', str(text).strip().lower())
+    s = s.replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
+    s = s.replace('ة', 'ه').replace('ى', 'ي').replace('ؤ', 'و').replace('ئ', 'ي')
+    s = re.sub(r'\s+', ' ', s)
+    return s
+
+
+def search_suggestions_api(request):
+    """واجهة الاقتراحات الذكية الفورية للبحث (تُظهر حتى 5 منتجات مع صور مصغرة عند كتابة جزء من الكلمة أو اسم مشابه)"""
+    raw_q = (request.GET.get('q') or '').strip()[:80]
+    norm_q = _normalize_search_text(raw_q)
+    active_currency = request.session.get('active_currency', 'YER')
+
+    if not norm_q:
+        return JsonResponse({'query': '', 'suggestions': [], 'currency': active_currency})
+
+    def _load_search_index():
+        qs = (
+            Product.objects.filter(is_active=True)
+            .select_related('brand', 'category')
+            .prefetch_related('images')
+            .order_by('-is_featured', '-is_best_seller', '-created_at')
+        )
+        entries = []
+        for p in qs:
+            brand_ar = p.brand.name_ar if p.brand else ''
+            brand_en = p.brand.name_en if p.brand else ''
+            eff_brand = p.effective_brand_name or ''
+            cat_ar = p.category.name_ar if p.category else ''
+            if p.has_grades and p.price_master_yer:
+                display_yer = float(p.price_master_yer)
+                display_sar = float(p.price_master_sar or p.price_sar or 0)
+            elif p.has_grades and p.price_original_yer:
+                display_yer = float(p.price_original_yer)
+                display_sar = float(p.price_original_sar or p.price_sar or 0)
+            else:
+                display_yer = float(p.price_yer or 0)
+                display_sar = float(p.price_sar or 0)
+
+            entries.append({
+                'id': p.id,
+                'slug': p.slug,
+                'name_ar': p.name_ar or '',
+                'name_en': p.name_en or '',
+                'brand': eff_brand,
+                'category': cat_ar,
+                'price_yer': int(round(display_yer)),
+                'price_sar': int(round(display_sar)) if display_sar == int(display_sar) else round(display_sar, 2),
+                'thumbnail_url': p.primary_image_url or '/static/images/logo.jpg',
+                'in_stock': p.stock_quantity > 0,
+                'has_grades': bool(p.has_grades),
+                'is_featured': bool(p.is_featured),
+                'norm_name_ar': _normalize_search_text(p.name_ar),
+                'norm_name_en': _normalize_search_text(p.name_en),
+                'norm_brand': _normalize_search_text(f"{eff_brand} {brand_ar} {brand_en}"),
+                'norm_cat': _normalize_search_text(cat_ar),
+                'norm_desc': _normalize_search_text((p.description or '')[:200]),
+            })
+        return entries
+
+    search_cache_key = f"bv_search_suggestions_v{get_namespace_version('catalog')}"
+    index = cache_get_or_set_safe(search_cache_key, _load_search_index, timeout=180) or []
+    tokens = [t for t in norm_q.split(' ') if t]
+
+    scored = []
+    for item in index:
+        name_ar = item['norm_name_ar']
+        name_en = item['norm_name_en']
+        brand = item['norm_brand']
+        cat = item['norm_cat']
+        desc = item['norm_desc']
+        combined = f"{name_ar} {name_en} {brand} {cat}"
+        words = [w for w in combined.split(' ') if w]
+
+        score = 0.0
+        if name_ar.startswith(norm_q) or name_en.startswith(norm_q):
+            score += 120.0
+        elif norm_q in name_ar or norm_q in name_en:
+            score += 95.0
+        elif brand.startswith(norm_q):
+            score += 85.0
+        elif norm_q in brand:
+            score += 75.0
+        elif norm_q in cat:
+            score += 55.0
+        elif norm_q in desc:
+            score += 35.0
+
+        # Token prefix / partial word matching (e.g., typing half of a word)
+        if tokens:
+            matched_tokens = 0
+            for tok in tokens:
+                if any(w.startswith(tok) for w in words):
+                    score += 28.0
+                    matched_tokens += 1
+                elif tok in combined:
+                    score += 18.0
+                    matched_tokens += 1
+                elif len(tok) >= 2:
+                    best_tok_ratio = max((SequenceMatcher(None, tok, w).ratio() for w in words), default=0.0)
+                    if best_tok_ratio >= 0.62:
+                        score += best_tok_ratio * 24.0
+                        matched_tokens += 1
+            if matched_tokens == len(tokens) and len(tokens) > 1:
+                score += 20.0
+
+        # Overall fuzzy similarity for similar perfume names
+        if score == 0.0 and len(norm_q) >= 2:
+            best_ratio = max(
+                SequenceMatcher(None, norm_q, name_ar).ratio() if name_ar else 0.0,
+                SequenceMatcher(None, norm_q, name_en).ratio() if name_en else 0.0,
+                SequenceMatcher(None, norm_q, brand).ratio() if brand else 0.0,
+                max((SequenceMatcher(None, norm_q, w).ratio() for w in words), default=0.0),
+            )
+            if best_ratio >= 0.52:
+                score = best_ratio * 45.0
+
+        if score > 0.0:
+            if item['in_stock']:
+                score += 4.0
+            if item['is_featured']:
+                score += 2.0
+            scored.append((score, item))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    top_items = [pair[1] for pair in scored[:5]]
+
+    suggestions = []
+    for item in top_items:
+        suggestions.append({
+            'id': item['id'],
+            'name_ar': item['name_ar'],
+            'name_en': item['name_en'],
+            'brand': item['brand'],
+            'category': item['category'],
+            'price_yer': item['price_yer'],
+            'price_sar': item['price_sar'],
+            'thumbnail_url': item['thumbnail_url'],
+            'in_stock': item['in_stock'],
+            'has_grades': item['has_grades'],
+            'url': reverse('store:product_detail', kwargs={'slug': item['slug']}),
+        })
+
+    return JsonResponse({
+        'query': raw_q,
+        'currency': active_currency,
+        'suggestions': suggestions,
+    })

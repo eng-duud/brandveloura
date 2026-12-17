@@ -3,10 +3,10 @@
 <html lang="ar" dir="rtl" class="scroll-smooth">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}{{ store_settings.store_name }}{% endblock %}</title>
-    <meta name="description" content="{% block meta_description %}{{ store_settings.store_name }} — متجر العطور والساعات ومستحضرات التجميل{% endblock %}">
-    <meta name="keywords" content="{% block meta_keywords %}عطور أصلية, عطور ماستر, ساعات, مستحضرات تجميل, عناية بالبشرة, Brand Veloura, متجر فيلورا, عطور اليمن{% endblock %}">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>{% block title %}{{ store_settings.store_name }} | فيلورا — براند فيلورا (Veloura) للعطور والساعات{% endblock %}</title>
+    <meta name="description" content="{% block meta_description %}متجر فيلورا (براند فيلورا / Brand Veloura / Veloura) — وجهتك الأولى للعطور العالمية الأصلية والماستر، الساعات الفاخرة ومستحضرات التجميل في اليمن والسعودية مع توصيل سريع.{% endblock %}">
+    <meta name="keywords" content="{% block meta_keywords %}فيلورا, براند فيلورا, متجر فيلورا, veloura, brandveloura, Brand Veloura, عطور أصلية, عطور ماستر, عطور عالمية, ساعات فاخرة, مستحضرات تجميل, عطور اليمن, هدايا عطور{% endblock %}">
     <meta name="robots" content="{% block robots %}index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1{% endblock %}">
     {% if google_site_verification %}
     <meta name="google-site-verification" content="{{ google_site_verification }}">
@@ -39,10 +39,11 @@
           "@type": ["Store", "Organization"],
           "@id": "{{ request.scheme }}://{{ request.get_host }}/#store",
           "name": "{{ store_settings.store_name|default:'Brand Veloura' }}",
+          "alternateName": ["فيلورا", "براند فيلورا", "متجر فيلورا", "veloura", "Veloura", "brandveloura", "Brand Veloura"],
           "url": "{{ request.scheme }}://{{ request.get_host }}/",
           "logo": "{{ request.scheme }}://{{ request.get_host }}{% static 'images/logo.jpg' %}",
           "image": "{{ request.scheme }}://{{ request.get_host }}{% static 'images/logo.jpg' %}",
-          "description": "{{ store_settings.store_tagline|default:'متجر العطور الأصلية والماستر والساعات ومستحضرات التجميل'|escapejs }}",
+          "description": "{{ store_settings.store_tagline|default:'متجر فيلورا (براند فيلورا / Brand Veloura) للعطور الأصلية والماستر والساعات ومستحضرات التجميل'|escapejs }}",
           "telephone": "{{ store_settings.contact_phone|default:'+967770000000' }}",
           "priceRange": "$$$",
           "currenciesAccepted": "SAR, YER",
@@ -54,6 +55,7 @@
           "@id": "{{ request.scheme }}://{{ request.get_host }}/#website",
           "url": "{{ request.scheme }}://{{ request.get_host }}/",
           "name": "{{ store_settings.store_name|default:'Brand Veloura' }}",
+          "alternateName": ["فيلورا", "براند فيلورا", "متجر فيلورا", "veloura", "Veloura", "brandveloura", "Brand Veloura"],
           "potentialAction": {
             "@type": "SearchAction",
             "target": {
@@ -90,12 +92,27 @@
     <script src="{% static 'js/storefront.js' %}" defer></script>
 
     <style>
+        html, body, * {
+            touch-action: manipulation;
+        }
+        html, body {
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
+        }
         body {
             font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif;
             background-color: #FFF0F7;
             color: #0F172A;
             -webkit-font-smoothing: antialiased;
             letter-spacing: -0.01em;
+        }
+        /* Prevent iOS Safari auto-zoom on input focus while preserving fixed layout */
+        @media (max-width: 1024px) {
+            input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="file"]),
+            select,
+            textarea {
+                font-size: 16px !important;
+            }
         }
         /* Custom scrollbar */
         ::-webkit-scrollbar {
@@ -166,8 +183,8 @@
         }
         /* Floating Toast animation */
         @keyframes toastSlide {
-            0% { transform: translate(-50%, -100%); opacity: 0; }
-            100% { transform: translate(-50%, 0); opacity: 1; }
+            0% { transform: translateY(-100%); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
         }
         .animate-toast {
             animation: toastSlide 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -185,7 +202,7 @@
     <div id="native-push-banner-container" style="z-index: 60;" class="fixed top-2.5 left-3 right-3 z-50 pointer-events-none flex flex-col items-center"></div>
 
     <!-- Global Toast Notification Container -->
-    <div id="toast-container" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all"></div>
+    <div id="toast-container" style="z-index: 70;" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all flex flex-col items-center gap-2 w-[calc(100%-2rem)] max-w-sm"></div>
 
     <!-- PWA Install Banner (Luxury Store Palette - Matched with Brand Logo) -->
     <div id="pwa-install-banner" class="hidden bg-[#0f172a] text-white px-4 py-2.5 text-xs md:text-sm flex items-center justify-between shadow-md sticky top-0 z-50 border-b border-white/10">
@@ -272,11 +289,14 @@
                 </div>
 
                 <!-- 2. Desktop Search Bar (Hidden on Mobile) -->
-                <div class="hidden lg:flex flex-1 max-w-sm mx-4">
-                    <form action="{% url 'store:product_list' %}" method="GET" class="w-full relative">
+                <div class="hidden lg:flex flex-1 max-w-sm mx-4 relative bv-search-wrapper">
+                    <form action="{% url 'store:product_list' %}" method="GET" class="w-full relative" autocomplete="off">
                         <input 
-                            type="text" 
+                            type="search" 
                             name="q" 
+                            id="desktop-search-input"
+                            data-bv-search-input="desktop"
+                            autocomplete="off"
                             placeholder="ابحث عن عطر، ماركة، ساعة..." 
                             value="{{ search_query|default:'' }}"
                             class="w-full bg-white border border-pink-200 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/10 rounded-full py-2 px-4 pr-10 text-xs font-medium text-slate-800 placeholder-slate-400 transition-all h-10 shadow-2xs"
@@ -285,6 +305,7 @@
                             <i data-lucide="search" class="w-4 h-4"></i>
                         </button>
                     </form>
+                    <div id="desktop-search-suggestions" data-bv-search-dropdown="desktop" class="hidden absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-pink-200 overflow-hidden z-50"></div>
                 </div>
 
                 <!-- 3. Action Controls (Uncluttered, Organized, Zero Mobile Distraction) -->
@@ -433,20 +454,23 @@
             </div>
 
             <!-- Slide-down Mobile Search Bar (Toggles smoothly on mobile tap of 🔍) -->
-            <div id="mobile-search-bar" class="hidden lg:hidden py-2.5 border-t border-pink-200/80 transition-all duration-300">
-                <form action="{% url 'store:product_list' %}" method="GET" class="relative w-full">
+            <div id="mobile-search-bar" class="hidden lg:hidden py-2.5 border-t border-pink-200/80 transition-all duration-300 relative bv-search-wrapper">
+                <form action="{% url 'store:product_list' %}" method="GET" class="relative w-full" autocomplete="off">
                     <input 
-                        type="text" 
+                        type="search" 
                         name="q" 
                         id="mobile-search-input"
+                        data-bv-search-input="mobile"
+                        autocomplete="off"
                         placeholder="ابحث عن عطر، ماركة، ساعة، روج..." 
                         value="{{ search_query|default:'' }}"
-                        class="w-full bg-white border border-pink-200 focus:border-brand-500 focus:outline-none rounded-xl py-2 px-4 pr-10 text-xs font-medium text-slate-800 placeholder-slate-400 transition-all h-10 shadow-2xs"
+                        class="w-full bg-white border border-pink-200 focus:border-brand-500 focus:outline-none rounded-xl py-2 px-4 pr-10 text-base font-medium text-slate-800 placeholder-slate-400 transition-all h-11 shadow-2xs"
                     >
                     <button type="submit" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-brand-600 transition p-1" aria-label="بحث">
                         <i data-lucide="search" class="w-4 h-4"></i>
                     </button>
                 </form>
+                <div id="mobile-search-suggestions" data-bv-search-dropdown="mobile" class="hidden absolute top-full left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-2xl border border-pink-200 overflow-hidden z-50"></div>
             </div>
 
             <!-- Category Navigation Links (Desktop) - Dynamic Hierarchical Tree -->
@@ -516,7 +540,7 @@
     {% endif %}
 
     <!-- Dynamic Main Content -->
-    <main class="flex-grow pb-10 md:pb-4">
+    <main class="flex-grow {% if 'gifting' in request.path %}pb-2{% else %}pb-10 md:pb-4{% endif %}">
         {% block content %}{% endblock %}
     </main>
 
@@ -565,7 +589,7 @@
     </section>
 
     <!-- Luxury Structured Footer (تنسيق 2*2 في الجوال و 4 أعمدة في الشاشات) -->
-    <footer class="bg-[#FFF0F7] border-t border-pink-200 pt-10 pb-28 md:pb-10 text-slate-700 text-xs">
+    <footer class="bg-[#FFF0F7] border-t border-pink-200 pt-10 {% if 'gifting' in request.path %}pb-10{% else %}pb-28 md:pb-10{% endif %} text-slate-700 text-xs">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             
             <!-- 2x2 Grid on Mobile, 4 Columns on Laptop/Desktop -->
@@ -890,9 +914,9 @@
                 <!-- Division -->
                 <div class="border-t border-pink-100"></div>
 
-                <!-- Section 3: تبديل العملة (Currency Switcher) -->
-                <div>
-                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2 px-1">عملة التسوق</span>
+                <!-- Section 3: تبديل العملة والإشعارات (Currency & Push Notifications) -->
+                <div class="space-y-2.5">
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block px-1">إعدادات التطبيق</span>
                     <div class="px-3 py-2 flex items-center justify-between rounded-xl bg-pink-50/70 border border-pink-200">
                         <span class="flex items-center gap-2 text-slate-700 font-bold text-xs">
                             <i data-lucide="coins" class="w-4 h-4 text-brand-600"></i>
@@ -908,6 +932,18 @@
                             {% if active_currency == 'SAR' %}🇸🇦 ر.س (سعودي){% else %}🇾🇪 ر.ي (يمني){% endif %}
                         </button>
                     </div>
+                    <button
+                        type="button"
+                        id="sidebar-push-enable-btn"
+                        onclick="requestPushPermission()"
+                        class="w-full px-3 py-2.5 flex items-center justify-between rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs shadow-xs cursor-pointer transition"
+                    >
+                        <span class="flex items-center gap-2">
+                            <i data-lucide="bell-ring" class="w-4 h-4 text-pink-300"></i>
+                            <span id="sidebar-push-btn-label">تفعيل إشعارات الجوال</span>
+                        </span>
+                        <span class="px-2 py-0.5 rounded-full bg-brand-500 text-white text-[10px]">فوري</span>
+                    </button>
                 </div>
 
             </div>

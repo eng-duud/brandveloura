@@ -7,11 +7,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from ..models import GiftBundle, Product, StoreSettings
+from ..models import Brand, GiftBundle, Product, StoreSettings
 from ..cache_service import cache_get_or_set_safe, make_gift_builder_catalog_key
 from .cart import refresh_cart_reservation, sync_cart_to_profile
 from .helpers import (
     _get_wrapping_fee,
+    _normalize_product_grade,
     _parse_int_id,
     _resolve_product_unit_price,
     _yer_to_sar,
@@ -29,17 +30,33 @@ def gift_bundle_detail_view(request, slug):
     yer_per_sar = settings.yer_per_sar or Decimal('530.00')
     wrapping_fee = _get_wrapping_fee(settings)
 
+    bundle_items = list(bundle.items.all())
+    unavailable_item_ids = set()
     items_total_yer = Decimal('0.00')
-    for item in bundle.items.all():
+    for item in bundle_items:
         p = item.product
-        p_price = _resolve_product_unit_price(p, item.grade)
-        items_total_yer += (p_price * item.quantity)
+        if not p or not p.is_active or p.stock_quantity < item.quantity:
+            unavailable_item_ids.add(item.id)
+        if p:
+            p_price = _resolve_product_unit_price(p, item.grade)
+            items_total_yer += (p_price * item.quantity)
     if bundle.includes_luxury_packaging:
         items_total_yer += wrapping_fee
 
+    is_bundle_available = bool(bundle_items) and not unavailable_item_ids
+    savings_yer = max(Decimal('0.00'), items_total_yer - bundle.price_yer)
+    items_total_sar = _yer_to_sar(items_total_yer, yer_per_sar)
+    savings_sar = _yer_to_sar(savings_yer, yer_per_sar) if savings_yer > 0 else 0
+
     context = {
         'bundle': bundle,
+        'bundle_items': bundle_items,
+        'is_bundle_available': is_bundle_available,
+        'unavailable_item_ids': unavailable_item_ids,
         'items_total_yer': items_total_yer,
+        'items_total_sar': items_total_sar,
+        'savings_yer': savings_yer,
+        'savings_sar': savings_sar,
         'wrapping_fee': wrapping_fee,
         'yer_per_sar': yer_per_sar,
     }
@@ -208,8 +225,9 @@ def gift_builder_view(request):
                 }
         else:
             parsed_perfume_ids = [pid_int for pid in perfume_ids for pid_int in [_parse_int_id(pid)] if pid_int]
-            if not parsed_perfume_ids:
-                messages.warning(request, 'يرجى اختيار عطر واحد على الأقل لتجهيز باقة الإهداء.')
+            parsed_acc_ids = [aid_int for aid in accessory_ids for aid_int in [_parse_int_id(aid)] if aid_int]
+            if not parsed_perfume_ids and not parsed_acc_ids:
+                messages.warning(request, 'يرجى اختيار عطر أو ملحق واحد على الأقل لتجهيز باقة الإهداء.')
                 return redirect('store:gift_builder')
 
             for pid_int in parsed_perfume_ids:
@@ -218,9 +236,9 @@ def gift_builder_view(request):
                     messages.error(request, f'عذراً، العطر ({perfume_obj.name_ar}) نفد من المخزون حالياً.')
                     return redirect('store:gift_builder')
                 p_grade = request.POST.get(f'grade_{pid_int}') or perfume_grade_default
-                effective_grade = p_grade if perfume_obj.has_grades else ''
-                p_price = float(_resolve_product_unit_price(perfume_obj, effective_grade))
-                grade_name = ('ماستر' if effective_grade == 'master' else 'أصلي') if perfume_obj.has_grades else 'قياسي'
+                effective_grade, _, p_price_dec = _normalize_product_grade(perfume_obj, p_grade)
+                p_price = float(p_price_dec)
+                grade_name = ('ماستر' if effective_grade == 'master' else 'أصلي') if effective_grade else 'قياسي'
                 p_key = f"{perfume_obj.id}_{effective_grade or 'std'}_gift"
                 cart[p_key] = {
                     'product_id': perfume_obj.id,
@@ -233,7 +251,6 @@ def gift_builder_view(request):
                     'grade': effective_grade,
                 }
 
-            parsed_acc_ids = [aid_int for aid in accessory_ids for aid_int in [_parse_int_id(aid)] if aid_int]
             acc_map = Product.objects.filter(id__in=parsed_acc_ids, is_active=True).select_related('category').in_bulk() if parsed_acc_ids else {}
             for aid_int in parsed_acc_ids:
                 acc_obj = acc_map.get(aid_int)
@@ -282,6 +299,8 @@ def gift_builder_view(request):
 
     perfume_id = _parse_int_id(request.GET.get('perfume_id'))
     selected_perfume = Product.objects.filter(id=perfume_id, is_active=True).first() if perfume_id else None
+    accessory_id = _parse_int_id(request.GET.get('accessory_id'))
+    selected_accessory = Product.objects.filter(id=accessory_id, is_active=True).first() if accessory_id else None
 
     initial_grade = request.GET.get('grade', 'all').strip().lower()
     if initial_grade not in ['all', 'original', 'master']:
@@ -300,11 +319,11 @@ def gift_builder_view(request):
             perfume_q, is_active=True
         ).exclude(category__category_type='bundles').select_related('category', 'brand').prefetch_related('images')
 
-        perfumes_list = list(perfumes_base.filter(stock_quantity__gt=0).order_by('-is_featured', '-is_best_seller', '-created_at')[:48])
+        perfumes_list = list(perfumes_base.filter(stock_quantity__gt=0).order_by('-is_featured', '-is_best_seller', '-created_at'))
         if not perfumes_list:
-            perfumes_list = list(perfumes_base.order_by('-is_featured', '-is_best_seller', '-created_at')[:48])
+            perfumes_list = list(perfumes_base.order_by('-is_featured', '-is_best_seller', '-created_at'))
         if not perfumes_list:
-            perfumes_list = list(Product.objects.filter(is_active=True).exclude(category__category_type='bundles').select_related('category', 'brand').prefetch_related('images').order_by('-is_featured', '-created_at')[:36])
+            perfumes_list = list(Product.objects.filter(is_active=True).exclude(category__category_type='bundles').select_related('category', 'brand').prefetch_related('images').order_by('-is_featured', '-created_at'))
 
         acc_q = (
             Q(category__category_type__in=['watches', 'cosmetics', 'care']) |
@@ -320,26 +339,43 @@ def gift_builder_view(request):
             acc_q, is_active=True
         ).exclude(category__category_type='bundles').exclude(id__in=selected_perfume_pids).select_related('category', 'brand').prefetch_related('images')
 
-        accessories_list = list(accessories_base.filter(stock_quantity__gt=0).order_by('-is_featured', '-created_at')[:36])
+        accessories_list = list(accessories_base.filter(stock_quantity__gt=0).order_by('-is_featured', '-created_at'))
         if not accessories_list:
-            accessories_list = list(accessories_base.order_by('-is_featured', '-created_at')[:36])
+            accessories_list = list(accessories_base.order_by('-is_featured', '-created_at'))
         if not accessories_list:
-            accessories_list = list(Product.objects.filter(is_active=True).exclude(category__category_type='bundles').exclude(id__in=selected_perfume_pids).select_related('category', 'brand').prefetch_related('images')[:24])
+            accessories_list = list(Product.objects.filter(is_active=True).exclude(category__category_type='bundles').exclude(id__in=selected_perfume_pids).select_related('category', 'brand').prefetch_related('images').order_by('-is_featured', '-created_at'))
 
         bundles_list = list(
             GiftBundle.objects.filter(is_active=True)
             .prefetch_related('items__product__images')
-            .order_by('display_order', '-created_at')[:12]
+            .order_by('display_order', '-created_at')
         )
         if not bundles_list:
-            bundles_list = list(Product.objects.filter(category__category_type='bundles', is_active=True).prefetch_related('images').order_by('-created_at')[:10])
+            bundles_list = list(Product.objects.filter(category__category_type='bundles', is_active=True).prefetch_related('images').order_by('-created_at'))
 
         seen_b, brands_list = set(), []
+
+        def _add_brand_label(label):
+            cleaned = (label or '').strip()
+            if not cleaned:
+                return
+            key = cleaned.lower()
+            if key not in seen_b:
+                seen_b.add(key)
+                brands_list.append(cleaned)
+
+        # Include all brands from perfume products first, then ALL active store brands so none are missing
         for p in perfumes_list:
-            b_name = p.effective_brand_name
-            if b_name and b_name not in seen_b:
-                seen_b.add(b_name)
-                brands_list.append(b_name)
+            _add_brand_label(p.effective_brand_name)
+
+        for b_obj in Brand.objects.filter(is_active=True).order_by('display_order', 'name_ar'):
+            primary_label = (b_obj.name_ar or b_obj.name_en or '').strip()
+            alt_label = (b_obj.name_en or '').strip()
+            if primary_label.lower() not in seen_b and (not alt_label or alt_label.lower() not in seen_b):
+                _add_brand_label(primary_label or alt_label)
+
+        for a in accessories_list:
+            _add_brand_label(a.effective_brand_name)
 
         return {
             'perfumes': perfumes_list,
@@ -366,6 +402,8 @@ def gift_builder_view(request):
                 preselected_grades[str(p_obj.id)] = b_item.grade
             else:
                 preselected_accessory_ids.append(p_obj.id)
+    if selected_accessory and selected_accessory.id not in preselected_accessory_ids:
+        preselected_accessory_ids.append(selected_accessory.id)
 
     context = {
         'perfumes': perfumes,
@@ -375,6 +413,7 @@ def gift_builder_view(request):
         'selected_gift_bundle': selected_gift_bundle,
         'selected_bundle': selected_bundle,
         'selected_perfume': selected_perfume,
+        'selected_accessory': selected_accessory,
         'preselected_perfume_ids': preselected_perfume_ids,
         'preselected_accessory_ids': preselected_accessory_ids,
         'preselected_grades': preselected_grades,
@@ -451,10 +490,9 @@ def gift_calculate_live(request):
             p_obj = prod_map.get(pid_int)
             if p_obj:
                 p_grade = request.POST.get(f'grade_{pid_int}') or perfume_grade_default
-                effective_grade = p_grade if p_obj.has_grades else ''
-                p_price = _resolve_product_unit_price(p_obj, effective_grade)
+                effective_grade, _, p_price = _normalize_product_grade(p_obj, p_grade)
                 total_yer += p_price
-                grade_name = ('ماستر' if effective_grade == 'master' else 'أصلي') if p_obj.has_grades else 'قياسي'
+                grade_name = ('ماستر' if effective_grade == 'master' else 'أصلي') if effective_grade else 'قياسي'
                 items_breakdown.append({
                     'title': p_obj.name_ar,
                     'type': f"عطر ({grade_name})",
@@ -471,7 +509,7 @@ def gift_calculate_live(request):
                     'price_yer': a_obj.price_yer,
                 })
 
-    if is_wrapping:
+    if is_wrapping and items_breakdown:
         effective_wrapping_fee = Decimal('0.00') if bundle_includes_free_wrapping else wrapping_fee
         total_yer += effective_wrapping_fee
         items_breakdown.append({

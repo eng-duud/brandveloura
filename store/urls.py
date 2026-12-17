@@ -29,6 +29,7 @@ urlpatterns = [
     path('gifting/bundles/<slug:slug>/order/', views.gift_bundle_order_direct, name='gift_bundle_order_direct'),
     path('products/<slug:slug>/', views.product_detail_view, name='product_detail'),
     path('products/<slug:slug>/modal/', views.product_quick_view, name='product_modal'),
+    path('api/search/suggestions/', views.search_suggestions_api, name='search_suggestions'),
     
     # مسارات توافقية للمنتجات
     path('product/<slug:slug>/', views.product_detail_view, name='product_detail_alias'),

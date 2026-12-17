@@ -81,22 +81,66 @@
         if (window.lucide) window.lucide.createIcons(toast);
         setTimeout(() => {
             toast.style.opacity = '0';
-            toast.style.transform = 'translate(-50%, -20px)';
+            toast.style.transform = 'translateY(-16px)';
             toast.style.transition = 'all 0.3s ease';
             setTimeout(() => toast.remove(), 300);
         }, 2500);
     }
 
     // =========================================================================
-    // 3. Native-App Top Status-Bar / Heads-Up Notification Banner
+    // 3. Native-App Top Status-Bar / Heads-Up Notification Banner & Chime
     // =========================================================================
     const shownPushKeys = new Set();
+    let bvAudioCtx = null;
+
+    function unlockNotificationAudio() {
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!bvAudioCtx) {
+                bvAudioCtx = new AudioCtx();
+            }
+            if (bvAudioCtx.state === 'suspended') {
+                bvAudioCtx.resume().catch(() => {});
+            }
+        } catch (_) {}
+    }
 
     function playSubtleNotificationCue() {
         try {
             if (navigator.vibrate) {
-                navigator.vibrate([120, 60, 120]);
+                navigator.vibrate([160, 70, 160]);
             }
+        } catch (_) {}
+
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!bvAudioCtx) {
+                bvAudioCtx = new AudioCtx();
+            }
+            if (bvAudioCtx.state === 'suspended') {
+                bvAudioCtx.resume().catch(() => {});
+            }
+            const now = bvAudioCtx.currentTime;
+            // Gentle two-note WhatsApp-like chime (C6 -> E6)
+            const notes = [
+                { freq: 1046.5, start: 0.0, dur: 0.14, gain: 0.11 },
+                { freq: 1318.5, start: 0.11, dur: 0.22, gain: 0.13 }
+            ];
+            notes.forEach((n) => {
+                const osc = bvAudioCtx.createOscillator();
+                const gain = bvAudioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(n.freq, now + n.start);
+                gain.gain.setValueAtTime(0.001, now + n.start);
+                gain.gain.exponentialRampToValueAtTime(n.gain, now + n.start + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+                osc.connect(gain);
+                gain.connect(bvAudioCtx.destination);
+                osc.start(now + n.start);
+                osc.stop(now + n.start + n.dur + 0.02);
+            });
         } catch (_) {}
     }
 
@@ -271,7 +315,7 @@
                     reg.showNotification(payload.title, {
                         body: payload.body,
                         icon: payload.icon,
-                        badge: '/static/icons/icon-192.png',
+                        badge: '/static/icons/icon-96.png',
                         vibrate: [200, 100, 200],
                         renotify: true,
                         tag: payload.id,
@@ -750,7 +794,27 @@
                 localStorage.setItem('bv_notif_granted', 'true');
                 sessionStorage.removeItem('bv_notif_dismissed');
                 hideNotifPromptCard();
+                updateSidebarPushButtonState();
+                playSubtleNotificationCue();
                 showToast('تم تفعيل الإشعارات بنجاح ✨ ستصلك تحديثات طلباتك وعروضنا في الشريط العلوي لهاتفك.', 'success');
+                // Show a real welcome notification in the OS notification shade
+                try {
+                    const reg = await navigator.serviceWorker.ready;
+                    if (reg && typeof reg.showNotification === 'function') {
+                        reg.showNotification('Brand Veloura ✨', {
+                            body: 'تم تفعيل إشعارات التطبيق بنجاح! ستصلك تحديثات طلباتك وأحدث العروض هنا مباشرة.',
+                            icon: '/static/icons/icon-192.png',
+                            badge: '/static/icons/icon-96.png',
+                            vibrate: [180, 70, 180],
+                            silent: false,
+                            renotify: true,
+                            tag: 'bv-welcome-push',
+                            dir: 'rtl',
+                            lang: 'ar',
+                            data: { url: '/' }
+                        });
+                    }
+                } catch (_) {}
             } else {
                 hideNotifPromptCard();
                 sessionStorage.setItem('bv_notif_dismissed', 'true');
@@ -788,6 +852,249 @@
                 scheduleNotifPrompt(1500, true);
             }
         });
+    }
+
+    function updateSidebarPushButtonState() {
+        const btn = document.getElementById('sidebar-push-enable-btn');
+        const label = document.getElementById('sidebar-push-btn-label');
+        if (!btn || !label) return;
+        if ('Notification' in window && Notification.permission === 'granted') {
+            label.textContent = 'إشعارات الجوال مفعّلة ✓';
+            btn.classList.remove('bg-slate-900', 'hover:bg-black');
+            btn.classList.add('bg-emerald-700', 'hover:bg-emerald-800');
+        }
+    }
+
+    // =========================================================================
+    // 6B. Add-to-Cart Visual State & Toast Feedback
+    // =========================================================================
+    const addedProductIds = new Set();
+
+    function markAddToCartButtonAdded(btn) {
+        if (!btn) return;
+        btn.dataset.added = 'true';
+        btn.classList.remove('bg-brand-500', 'hover:bg-brand-600');
+        btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700', 'text-white', 'shadow-sm');
+        const label = btn.querySelector('.bv-atc-label');
+        if (label) {
+            label.textContent = 'تم إضافة المنتج للسلة ✓';
+        } else {
+            btn.textContent = 'تم إضافة المنتج للسلة ✓';
+        }
+        const icon = btn.querySelector('.bv-atc-icon, svg');
+        if (icon) {
+            icon.setAttribute('data-lucide', 'check-circle');
+            if (window.lucide) window.lucide.createIcons(btn);
+        }
+    }
+
+    function restoreAddedProductButtons(root) {
+        if (!addedProductIds.size) return;
+        const scope = root || document;
+        if (!scope.querySelectorAll) return;
+        scope.querySelectorAll('form.bv-add-to-cart-form[data-product-id]').forEach((form) => {
+            if (addedProductIds.has(String(form.dataset.productId))) {
+                const btn = form.querySelector('.bv-add-to-cart-btn') || form.querySelector('button[type="submit"]');
+                if (btn) markAddToCartButtonAdded(btn);
+            }
+        });
+    }
+
+    // =========================================================================
+    // 6C. Live Search Autocomplete (Up to 5 Product Suggestions with Thumbnails)
+    // =========================================================================
+    function initSearchAutocomplete() {
+        const inputs = document.querySelectorAll('[data-bv-search-input]');
+        inputs.forEach((input) => {
+            if (input.dataset.bvAcBound === '1') return;
+            input.dataset.bvAcBound = '1';
+
+            const key = input.dataset.bvSearchInput;
+            const dropdown = document.querySelector(`[data-bv-search-dropdown="${key}"]`);
+            if (!dropdown) return;
+
+            let debounceTimer = null;
+            let activeIndex = -1;
+            let currentAbort = null;
+
+            function closeDropdown() {
+                dropdown.classList.add('hidden');
+                dropdown.replaceChildren();
+                activeIndex = -1;
+            }
+
+            function renderSuggestions(query, suggestions, currency) {
+                dropdown.replaceChildren();
+                activeIndex = -1;
+
+                if (!suggestions || suggestions.length === 0) {
+                    const emptyRow = document.createElement('div');
+                    emptyRow.className = 'px-4 py-3 text-xs text-slate-500 text-center';
+                    emptyRow.textContent = `لا توجد اقتراحات مطابقة لـ "${query}"`;
+                    dropdown.appendChild(emptyRow);
+                    dropdown.classList.remove('hidden');
+                    return;
+                }
+
+                const header = document.createElement('div');
+                header.className = 'px-3.5 py-2 bg-pink-50/70 border-b border-pink-100 flex items-center justify-between text-[11px] font-bold text-slate-600';
+                const hTitle = document.createElement('span');
+                hTitle.textContent = 'اقتراحات مشابهة ومطابقة';
+                const hCount = document.createElement('span');
+                hCount.className = 'text-brand-600 font-num';
+                hCount.textContent = `${suggestions.length} منتجات`;
+                header.appendChild(hTitle);
+                header.appendChild(hCount);
+                dropdown.appendChild(header);
+
+                const list = document.createElement('div');
+                list.className = 'divide-y divide-pink-100/80 max-h-80 overflow-y-auto';
+
+                suggestions.slice(0, 5).forEach((item) => {
+                    const link = document.createElement('a');
+                    link.href = sanitizeNavigationUrl(item.url, '/products/');
+                    link.className = 'bv-ac-item flex items-center gap-3 px-3.5 py-2.5 hover:bg-pink-50/70 transition cursor-pointer';
+
+                    const thumb = document.createElement('img');
+                    thumb.src = item.thumbnail_url || '/static/images/logo.jpg';
+                    thumb.alt = item.name_ar || '';
+                    thumb.width = 44;
+                    thumb.height = 44;
+                    thumb.loading = 'lazy';
+                    thumb.className = 'w-11 h-11 rounded-xl object-cover border border-pink-200/80 bg-pink-50/40 shrink-0';
+
+                    const info = document.createElement('div');
+                    info.className = 'flex-1 min-w-0 text-right';
+
+                    const nameEl = document.createElement('p');
+                    nameEl.className = 'text-xs sm:text-sm font-bold text-slate-900 truncate';
+                    nameEl.textContent = item.name_ar || item.name_en || '';
+                    info.appendChild(nameEl);
+
+                    const metaRow = document.createElement('div');
+                    metaRow.className = 'flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500';
+                    if (item.brand) {
+                        const brandBadge = document.createElement('span');
+                        brandBadge.className = 'px-1.5 py-0.2 rounded bg-pink-50 text-brand-700 font-bold border border-pink-100 truncate max-w-[120px]';
+                        brandBadge.textContent = item.brand;
+                        metaRow.appendChild(brandBadge);
+                    }
+                    if (item.category) {
+                        const catSpan = document.createElement('span');
+                        catSpan.className = 'truncate';
+                        catSpan.textContent = item.category;
+                        metaRow.appendChild(catSpan);
+                    }
+                    info.appendChild(metaRow);
+
+                    const priceBox = document.createElement('div');
+                    priceBox.className = 'text-left shrink-0 font-num';
+                    const priceVal = document.createElement('span');
+                    priceVal.className = 'text-xs font-black text-slate-950 block';
+                    if (currency === 'SAR') {
+                        priceVal.textContent = `${item.price_sar} ر.س`;
+                    } else {
+                        priceVal.textContent = `${Number(item.price_yer || 0).toLocaleString()} ر.ي`;
+                    }
+                    priceBox.appendChild(priceVal);
+                    if (!item.in_stock) {
+                        const oos = document.createElement('span');
+                        oos.className = 'text-[9px] text-rose-600 font-bold';
+                        oos.textContent = 'نفد';
+                        priceBox.appendChild(oos);
+                    }
+
+                    link.appendChild(thumb);
+                    link.appendChild(info);
+                    link.appendChild(priceBox);
+                    list.appendChild(link);
+                });
+
+                dropdown.appendChild(list);
+
+                const footerLink = document.createElement('a');
+                footerLink.href = `/products/?q=${encodeURIComponent(query)}`;
+                footerLink.className = 'block w-full text-center px-3.5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold transition';
+                footerLink.textContent = `عرض جميع نتائج البحث عن "${query}" ←`;
+                dropdown.appendChild(footerLink);
+
+                dropdown.classList.remove('hidden');
+            }
+
+            async function fetchSuggestions(query) {
+                if (currentAbort) {
+                    try { currentAbort.abort(); } catch (_) {}
+                }
+                currentAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                try {
+                    const res = await fetch(`/api/search/suggestions/?q=${encodeURIComponent(query)}`, {
+                        signal: currentAbort ? currentAbort.signal : undefined,
+                        headers: { 'Accept': 'application/json' }
+                    });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if ((input.value || '').trim() === query) {
+                        renderSuggestions(query, data.suggestions || [], data.currency || 'YER');
+                    }
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                }
+            }
+
+            input.addEventListener('input', () => {
+                const q = (input.value || '').trim();
+                if (debounceTimer) clearTimeout(debounceTimer);
+                if (!q) {
+                    closeDropdown();
+                    return;
+                }
+                debounceTimer = setTimeout(() => fetchSuggestions(q), 180);
+            });
+
+            input.addEventListener('focus', () => {
+                const q = (input.value || '').trim();
+                if (q && dropdown.childElementCount === 0) {
+                    fetchSuggestions(q);
+                } else if (q && dropdown.childElementCount > 0) {
+                    dropdown.classList.remove('hidden');
+                }
+            });
+
+            input.addEventListener('keydown', (e) => {
+                if (dropdown.classList.contains('hidden')) return;
+                const items = dropdown.querySelectorAll('.bv-ac-item');
+                if (!items.length) return;
+
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    activeIndex = (activeIndex + 1) % items.length;
+                    items.forEach((el, i) => el.classList.toggle('bg-pink-50', i === activeIndex));
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    activeIndex = (activeIndex - 1 + items.length) % items.length;
+                    items.forEach((el, i) => el.classList.toggle('bg-pink-50', i === activeIndex));
+                } else if (e.key === 'Enter' && activeIndex >= 0 && items[activeIndex]) {
+                    e.preventDefault();
+                    window.location.href = items[activeIndex].href;
+                } else if (e.key === 'Escape') {
+                    closeDropdown();
+                }
+            });
+        });
+
+        if (!window.__bvSearchAcDocClickBound) {
+            window.__bvSearchAcDocClickBound = true;
+            document.addEventListener('click', (e) => {
+                document.querySelectorAll('[data-bv-search-dropdown]').forEach((dd) => {
+                    if (dd.classList.contains('hidden')) return;
+                    const wrapper = dd.closest('.bv-search-wrapper');
+                    if (wrapper && !wrapper.contains(e.target)) {
+                        dd.classList.add('hidden');
+                        dd.replaceChildren();
+                    }
+                });
+            });
+        }
     }
 
     // =========================================================================
@@ -881,11 +1188,40 @@
         if (window.lucide) window.lucide.createIcons();
         bindInstallButton();
         initLinkPrefetch();
+        initSearchAutocomplete();
+        updateSidebarPushButtonState();
         hydrateLiveCsrfForms(document);
         inspectNotificationBadgeForNewAlert(true);
         checkStandaloneNotificationPrompt();
 
+        document.addEventListener('pointerdown', unlockNotificationAudio, { once: true, passive: true });
+        document.addEventListener('keydown', unlockNotificationAudio, { once: true, passive: true });
+
         document.body.addEventListener('cartUpdated', syncCartBadges);
+        document.body.addEventListener('htmx:afterRequest', function (evt) {
+            const elt = evt.detail && evt.detail.elt;
+            if (!elt || !elt.matches || !elt.matches('form.bv-add-to-cart-form')) return;
+            if (!evt.detail.successful || !evt.detail.xhr) return;
+            const trigger = evt.detail.xhr.getResponseHeader('HX-Trigger') || '';
+            if (trigger.indexOf('cartUpdated') !== -1) {
+                const prodName = elt.dataset.productName || 'المنتج';
+                const prodId = elt.dataset.productId;
+                showToast(`تمت إضافة ${prodName} إلى السلة ✓`, 'success');
+                if (prodId) {
+                    addedProductIds.add(String(prodId));
+                    document.querySelectorAll(`form.bv-add-to-cart-form[data-product-id="${prodId}"]`).forEach((f) => {
+                        const b = f.querySelector('.bv-add-to-cart-btn') || f.querySelector('button[type="submit"]');
+                        if (b) markAddToCartButtonAdded(b);
+                    });
+                } else {
+                    const btn = elt.querySelector('.bv-add-to-cart-btn') || elt.querySelector('button[type="submit"]');
+                    if (btn) markAddToCartButtonAdded(btn);
+                }
+                if (elt.dataset.closeModal === 'true') {
+                    setTimeout(closeQuickViewModal, 650);
+                }
+            }
+        });
         document.body.addEventListener('outOfStock', function () {
             showToast('نعتذر، هذا المنتج غير متوفر في المخزون حالياً.', 'error');
         });
@@ -916,6 +1252,7 @@
                 inspectNotificationBadgeForNewAlert(false);
             }
             hydrateLiveCsrfForms(target || document);
+            restoreAddedProductButtons(target || document);
             bindInstallButton();
         });
 
@@ -926,6 +1263,9 @@
             if (typeof window.initLuxurySliders === 'function') {
                 window.initLuxurySliders();
             }
+            initSearchAutocomplete();
+            updateSidebarPushButtonState();
+            restoreAddedProductButtons((evt.detail && evt.detail.elt) || document);
             // Re-sync push subscription if user logged in via hx-boost
             if ('Notification' in window && Notification.permission === 'granted') {
                 const syncFlag = `bv_push_synced_${getCurrentUserKey()}`;
@@ -982,7 +1322,12 @@
         if ('serviceWorker' in navigator) {
             // Listen for real-time Web Push messages relayed from sw.js while app is in foreground
             navigator.serviceWorker.addEventListener('message', (event) => {
-                if (!event.data || event.data.type !== 'BV_PUSH_RECEIVED') return;
+                if (!event.data) return;
+                if (event.data.type === 'BV_PUSH_RESUBSCRIBE') {
+                    subscribeAndSyncPushEndpoint(true);
+                    return;
+                }
+                if (event.data.type !== 'BV_PUSH_RECEIVED') return;
                 const payload = event.data.payload || {};
                 showNativeTopNotification({
                     id: payload.tag || `sw-${Date.now()}`,

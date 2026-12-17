@@ -839,13 +839,23 @@ class GiftBundleAdmin(admin.ModelAdmin):
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
-        # مزامنة المنتجات المحددة عبر حقل الاختيار السريع bundle_products
+        # مزامنة المنتجات المحددة عبر حقل الاختيار السريع bundle_products دون حذف العناصر المضافة من الجدول السفلي
         if 'bundle_products' in form.cleaned_data:
             selected_products = form.cleaned_data['bundle_products']
             selected_pids = set(selected_products.values_list('id', flat=True))
-            
+            initial_pids = {int(pid) for pid in (form.fields['bundle_products'].initial or []) if pid}
+            removed_from_picker = initial_pids - selected_pids
+
+            inline_active_pids = set()
+            for fs in formsets:
+                if getattr(fs, 'model', None) is GiftBundleItem:
+                    for inline_form in fs.forms:
+                        cd = getattr(inline_form, 'cleaned_data', None) or {}
+                        if cd and not cd.get('DELETE') and cd.get('product'):
+                            inline_active_pids.add(cd['product'].id)
+
             existing_items = {item.product_id: item for item in form.instance.items.all()}
-            
+
             # 1. إضافة المنتجات الجديدة المحددة بالعلامة
             current_order = form.instance.items.count()
             for prod in selected_products:
@@ -860,11 +870,12 @@ class GiftBundleAdmin(admin.ModelAdmin):
                         quantity=1,
                         display_order=current_order
                     )
-            
-            # 2. في حالة تعديل باقة قائمة وإلغاء تحديد منتجات من الحقل السريع
+
+            # 2. حذف العناصر التي أُلغي تحديدها صراحةً من منتقي المربعات (باستثناء ما أُضيف أو حُفظ في الجدول السفلي)
             if change:
-                for pid, item in existing_items.items():
-                    if pid not in selected_pids:
+                for pid in (removed_from_picker - inline_active_pids):
+                    item = existing_items.get(pid)
+                    if item:
                         item.delete()
 
     def cover_preview(self, obj):

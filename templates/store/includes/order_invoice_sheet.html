@@ -160,7 +160,7 @@
             <div class="total-row grand-total">
                 <div>
                     <span class="block font-bold">الإجمالي المستحق:</span>
-                    <span class="grand-sar font-num">(المعادل بالسعودي: {{ order.total_sar|floatformat:1 }} ر.س)</span>
+                    <span class="grand-sar font-num">(المعادل بالسعودي: {{ order.total_sar|floatformat:0 }} ر.س)</span>
                 </div>
                 <div class="grand-yer font-num">
                     {{ order.total_yer|floatformat:0 }} <small style="font-size: 11px;">ر.ي</small>

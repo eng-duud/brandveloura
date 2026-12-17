@@ -1,11 +1,12 @@
 {% extends 'base.html' %}
-{% load image_optimization %}
+{% load image_optimization l10n %}
 
-{% block title %}{{ product.name_ar }} | {{ product.brand_name }} — {{ store_settings.store_name }}{% endblock %}
+{% block title %}{{ product.name_ar }}{% if product.effective_brand_name %} — {{ product.effective_brand_name }}{% endif %} | فيلورا — {{ store_settings.store_name }}{% endblock %}
 
-{% block meta_description %}{{ product.name_ar }} من {{ product.brand_name }}. {{ product.description|striptags|truncatewords:25 }}{% endblock %}
+{% block meta_description %}اطلب {{ product.name_ar }}{% if product.name_en %} ({{ product.name_en }}){% endif %}{% if product.effective_brand_name %} من {{ product.effective_brand_name }}{% endif %} من متجر فيلورا (براند فيلورا / Brand Veloura). {{ product.description|striptags|truncatewords:22 }}{% endblock %}
+{% block meta_keywords %}{{ product.name_ar }}, {% if product.name_en %}{{ product.name_en }}, {% endif %}{% if product.effective_brand_name %}{{ product.effective_brand_name }}, {% endif %}فيلورا, براند فيلورا, veloura, brandveloura, عطور أصلية, عطور ماستر{% endblock %}
 {% block og_type %}product{% endblock %}
-{% block og_title %}{{ product.name_ar }} | {{ product.brand_name }} — {{ store_settings.store_name }}{% endblock %}
+{% block og_title %}{{ product.name_ar }}{% if product.effective_brand_name %} | {{ product.effective_brand_name }}{% endif %} — {{ store_settings.store_name }}{% endblock %}
 {% block og_description %}{{ product.description|striptags|truncatewords:25 }}{% endblock %}
 {% block og_image %}{{ product.primary_image_url }}{% endblock %}
 {% block canonical %}{{ request.scheme }}://{{ request.get_host }}{% url 'store:product_detail' slug=product.slug %}{% endblock %}
@@ -23,15 +24,16 @@
   ],
   "description": "{{ product.description|striptags|escapejs|default:product.name_ar }}",
   "sku": "VEL-{{ product.id }}",
+  {% if product.category %}"category": "{{ product.category.name_ar|escapejs }}",{% endif %}
   "brand": {
     "@type": "Brand",
-    "name": "{{ product.brand_name|default:'Brand Veloura'|escapejs }}"
+    "name": "{{ product.effective_brand_name|default:'Brand Veloura'|escapejs }}"
   },
   "offers": {
     "@type": "Offer",
     "url": "{{ request.scheme }}://{{ request.get_host }}{% url 'store:product_detail' slug=product.slug %}",
     "priceCurrency": "{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}",
-    "price": "{% if active_currency == 'SAR' %}{{ product.price_sar }}{% else %}{{ product.price_yer|floatformat:0 }}{% endif %}",
+    "price": "{% if active_currency == 'SAR' %}{% if product.has_grades and product.price_master_sar %}{{ product.price_master_sar }}{% elif product.has_grades and product.price_original_sar %}{{ product.price_original_sar }}{% else %}{{ product.price_sar }}{% endif %}{% else %}{% if product.has_grades and product.price_master_yer %}{{ product.price_master_yer|floatformat:0 }}{% elif product.has_grades and product.price_original_yer %}{{ product.price_original_yer|floatformat:0 }}{% else %}{{ product.price_yer|floatformat:0 }}{% endif %}{% endif %}",
     "priceValidUntil": "2027-12-31",
     "itemCondition": "https://schema.org/NewCondition",
     "availability": "{% if product.stock_quantity > 0 %}https://schema.org/InStock{% else %}https://schema.org/OutOfStock{% endif %}",
@@ -122,11 +124,11 @@
                     decoding="async"
                     class="max-h-full max-w-full object-contain transition-all duration-300 ease-out group-hover:scale-105"
                 >
-                {% if product.discount_percentage > 0 %}
-                <span id="detail-discount-badge" class="absolute top-4 right-4 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-bold shadow-xs">
-                    خصم <span id="detail-discount-badge-val">{{ product.discount_percentage }}</span>%
+                {% with active_disc=product.discount_percentage %}
+                <span id="detail-discount-badge" class="absolute top-4 right-4 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-bold shadow-xs {% if product.has_grades %}{% if product.price_master_yer %}{% if product.discount_percentage_master <= 0 %}hidden{% endif %}{% elif product.discount_percentage_original <= 0 %}hidden{% endif %}{% elif active_disc <= 0 %}hidden{% endif %}">
+                    خصم <span id="detail-discount-badge-val">{% if product.has_grades %}{% if product.price_master_yer %}{{ product.discount_percentage_master }}{% else %}{{ product.discount_percentage_original }}{% endif %}{% else %}{{ active_disc }}{% endif %}</span>%
                 </span>
-                {% endif %}
+                {% endwith %}
             </div>
 
             <!-- Gallery Thumbnails (only if multiple images exist - side-by-side horizontally, comfortable balanced size) -->
@@ -169,11 +171,19 @@
             
             <!-- Title & Brand Header -->
             <div>
-                <div class="flex items-center justify-between gap-2 mb-1.5">
-                    {% if product.brand_name %}
-                    <span class="px-2.5 py-0.5 rounded-full bg-pink-50 text-brand-700 text-[11px] font-bold uppercase tracking-wider border border-pink-200 font-sans">
-                        {{ product.brand_name }}
+                <div class="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                    {% if product.effective_brand_name %}
+                    {% if product.brand %}
+                    <a href="{% url 'store:brand_detail' slug=product.brand.slug %}" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-50 hover:bg-brand-500 hover:text-white text-brand-700 text-xs font-extrabold tracking-wide border border-pink-200 transition shadow-2xs">
+                        <i data-lucide="award" class="w-3.5 h-3.5"></i>
+                        <span>{{ product.effective_brand_name }}</span>
+                    </a>
+                    {% else %}
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pink-50 text-brand-700 text-xs font-extrabold tracking-wide border border-pink-200">
+                        <i data-lucide="award" class="w-3.5 h-3.5"></i>
+                        <span>{{ product.effective_brand_name }}</span>
                     </span>
+                    {% endif %}
                     {% endif %}
 
                     <!-- Stock Availability Pill -->
@@ -205,39 +215,72 @@
                 {% endif %}
             </div>
 
-            <!-- Pricing Box: Clear YER Price & SAR Equivalent & Dynamic Discounts -->
+            <!-- Pricing Box: Adapts to active_currency (YER / SAR) & Defaults Graded Products to Master -->
             <div class="p-4 sm:p-5 rounded-2xl bg-white border border-pink-200 shadow-2xs space-y-2">
                 <div class="flex items-baseline justify-between flex-wrap gap-2">
                     <div class="flex items-baseline gap-2 flex-wrap">
-                        <span id="display-price-yer" class="text-2xl sm:text-3xl font-black text-slate-950 font-num">
-                            {% if product.has_grades and product.price_original_yer %}
+                        {% if active_currency == 'SAR' %}
+                        <span id="display-price-primary" class="text-2xl sm:text-3xl font-black text-slate-950 font-num">
+                            {% if product.has_grades and product.price_master_sar %}
+                                {{ product.price_master_sar }}
+                            {% elif product.has_grades and product.price_original_sar %}
+                                {{ product.price_original_sar }}
+                            {% else %}
+                                {{ product.price_sar }}
+                            {% endif %}
+                        </span>
+                        <span id="display-unit-primary" class="text-xs font-bold text-slate-600">ريال سعودي</span>
+
+                        <!-- Strikethrough Compare Price (SAR) -->
+                        <span id="display-compare-price" class="text-sm text-slate-400 line-through mr-2 font-num {% if product.has_grades %}{% if product.price_master_yer %}{% if not product.compare_at_price_master_sar or product.compare_at_price_master_sar <= product.price_master_sar %}hidden{% endif %}{% elif not product.compare_at_price_original_sar or product.compare_at_price_original_sar <= product.price_original_sar %}hidden{% endif %}{% elif not product.compare_at_price_sar or product.compare_at_price_sar <= product.price_sar %}hidden{% endif %}">
+                            {% if product.has_grades and product.price_master_yer and product.compare_at_price_master_sar %}
+                                {{ product.compare_at_price_master_sar }} ر.س
+                            {% elif product.has_grades and product.compare_at_price_original_sar %}
+                                {{ product.compare_at_price_original_sar }} ر.س
+                            {% elif product.compare_at_price_sar %}
+                                {{ product.compare_at_price_sar }} ر.س
+                            {% endif %}
+                        </span>
+                        {% else %}
+                        <span id="display-price-primary" class="text-2xl sm:text-3xl font-black text-slate-950 font-num">
+                            {% if product.has_grades and product.price_master_yer %}
+                                {{ product.price_master_yer|floatformat:0 }}
+                            {% elif product.has_grades and product.price_original_yer %}
                                 {{ product.price_original_yer|floatformat:0 }}
                             {% else %}
                                 {{ product.price_yer|floatformat:0 }}
                             {% endif %}
                         </span>
-                        <span class="text-xs font-bold text-slate-600">ريال يمني</span>
-                        
-                        <!-- Strikethrough Compare Price -->
-                        <span id="display-compare-price-yer" class="text-sm text-slate-400 line-through mr-2 font-num {% if product.has_grades %}{% if not product.compare_at_price_original_yer %}hidden{% endif %}{% elif not product.compare_at_price_yer %}hidden{% endif %}">
-                            {% if product.has_grades and product.compare_at_price_original_yer %}
+                        <span id="display-unit-primary" class="text-xs font-bold text-slate-600">ريال يمني</span>
+
+                        <!-- Strikethrough Compare Price (YER) -->
+                        <span id="display-compare-price" class="text-sm text-slate-400 line-through mr-2 font-num {% if product.has_grades %}{% if product.price_master_yer %}{% if not product.compare_at_price_master_yer or product.compare_at_price_master_yer <= product.price_master_yer %}hidden{% endif %}{% elif not product.compare_at_price_original_yer or product.compare_at_price_original_yer <= product.price_original_yer %}hidden{% endif %}{% elif not product.compare_at_price_yer or product.compare_at_price_yer <= product.price_yer %}hidden{% endif %}">
+                            {% if product.has_grades and product.price_master_yer and product.compare_at_price_master_yer %}
+                                {{ product.compare_at_price_master_yer|floatformat:0 }} ر.ي
+                            {% elif product.has_grades and product.compare_at_price_original_yer %}
                                 {{ product.compare_at_price_original_yer|floatformat:0 }} ر.ي
                             {% elif product.compare_at_price_yer %}
                                 {{ product.compare_at_price_yer|floatformat:0 }} ر.ي
                             {% endif %}
                         </span>
+                        {% endif %}
 
                         <!-- Discount Percentage Badge -->
-                        <span id="display-discount-badge" class="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-bold shadow-xs mr-1 {% if product.has_grades %}{% if product.discount_percentage_original <= 0 %}hidden{% endif %}{% elif product.discount_percentage <= 0 %}hidden{% endif %}">
-                            خصم <span id="display-discount-val">{% if product.has_grades %}{{ product.discount_percentage_original }}{% else %}{{ product.discount_percentage }}{% endif %}</span>%
+                        <span id="display-discount-badge" class="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-bold shadow-xs mr-1 {% if product.has_grades %}{% if product.price_master_yer %}{% if product.discount_percentage_master <= 0 %}hidden{% endif %}{% elif product.discount_percentage_original <= 0 %}hidden{% endif %}{% elif product.discount_percentage <= 0 %}hidden{% endif %}">
+                            خصم <span id="display-discount-val">{% if product.has_grades %}{% if product.price_master_yer %}{{ product.discount_percentage_master }}{% else %}{{ product.discount_percentage_original }}{% endif %}{% else %}{{ product.discount_percentage }}{% endif %}</span>%
                         </span>
                     </div>
 
-                    <!-- SAR Equivalent Pill -->
+                    <!-- Secondary Currency Equivalent Pill -->
                     <div class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 bg-pink-50 px-3 py-1 rounded-xl border border-pink-200">
                         <span>المعادل:</span>
-                        <span id="display-price-sar" class="font-black font-num text-sm text-slate-950">{% if product.has_grades and product.price_original_sar %}{{ product.price_original_sar }}{% else %}{{ product.price_sar }}{% endif %}</span>
-                        <span>ر.س</span>
+                        {% if active_currency == 'SAR' %}
+                        <span id="display-price-secondary" class="font-black font-num text-sm text-slate-950">{% if product.has_grades and product.price_master_yer %}{{ product.price_master_yer|floatformat:0 }}{% elif product.has_grades and product.price_original_yer %}{{ product.price_original_yer|floatformat:0 }}{% else %}{{ product.price_yer|floatformat:0 }}{% endif %}</span>
+                        <span id="display-unit-secondary">ر.ي</span>
+                        {% else %}
+                        <span id="display-price-secondary" class="font-black font-num text-sm text-slate-950">{% if product.has_grades and product.price_master_sar %}{{ product.price_master_sar }}{% elif product.has_grades and product.price_original_sar %}{{ product.price_original_sar }}{% else %}{{ product.price_sar }}{% endif %}</span>
+                        <span id="display-unit-secondary">ر.س</span>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -251,44 +294,22 @@
                 </div>
 
                 <div class="grid grid-cols-2 gap-2" id="grade-selector-container">
-                    <!-- Grade 1: أصلي 100% -->
-                    {% if product.price_original_yer %}
+                    <!-- Grade 1: ماستر كواليتي (Default starting grade matching product cards) -->
+                    {% if product.price_master_yer %}
                     <div 
-                        id="grade-card-original" 
-                        onclick="setProductGrade('original', {{ product.price_original_yer|default:0 }}, '{{ product.price_original_sar|default:0 }}', {{ product.compare_at_price_original_yer|default:0 }}, {{ product.discount_percentage_original|default:0 }})"
+                        id="grade-card-master" 
+                        data-grade="master"
+                        data-price-yer="{{ product.price_master_yer|default:0|unlocalize|floatformat:0 }}"
+                        data-price-sar="{{ product.price_master_sar|default:0|unlocalize }}"
+                        data-compare-yer="{{ product.compare_at_price_master_yer|default:0|unlocalize|floatformat:0 }}"
+                        data-compare-sar="{{ product.compare_at_price_master_sar|default:0|unlocalize }}"
+                        data-discount="{{ product.discount_percentage_master|default:0|unlocalize }}"
+                        onclick="setProductGradeFromEl(this)"
                         class="grade-card p-2.5 rounded-xl border-2 border-brand-500 bg-white cursor-pointer transition relative shadow-2xs"
                     >
                         <div class="flex items-center justify-between">
                             <span class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                                <span id="radio-dot-original" class="w-2 h-2 rounded-full bg-brand-500"></span>
-                                <span>أصلي 100%</span>
-                            </span>
-                            {% if product.discount_percentage_original > 0 %}
-                            <span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[9px] font-bold">
-                                خصم {{ product.discount_percentage_original }}%
-                            </span>
-                            {% endif %}
-                        </div>
-                        <div class="flex items-baseline gap-1.5 mt-1 flex-wrap">
-                            <span class="text-sm font-bold text-slate-900 font-num">{{ product.price_original_yer|floatformat:0 }}</span>
-                            <span class="text-[10px] text-slate-500">ر.ي</span>
-                            {% if product.compare_at_price_original_yer and product.compare_at_price_original_yer > product.price_original_yer %}
-                            <span class="text-[10px] text-slate-400 line-through font-num">{{ product.compare_at_price_original_yer|floatformat:0 }}</span>
-                            {% endif %}
-                        </div>
-                    </div>
-                    {% endif %}
-
-                    <!-- Grade 2: ماستر كواليتي -->
-                    {% if product.price_master_yer %}
-                    <div 
-                        id="grade-card-master" 
-                        onclick="setProductGrade('master', {{ product.price_master_yer|default:0 }}, '{{ product.price_master_sar|default:0 }}', {{ product.compare_at_price_master_yer|default:0 }}, {{ product.discount_percentage_master|default:0 }})"
-                        class="grade-card p-2.5 rounded-xl border-2 {% if not product.price_original_yer %}border-brand-500 bg-white shadow-2xs{% else %}border-pink-200 bg-white/70 hover:border-pink-300{% endif %} cursor-pointer transition relative"
-                    >
-                        <div class="flex items-center justify-between">
-                            <span class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                                <span id="radio-dot-master" class="w-2 h-2 rounded-full {% if not product.price_original_yer %}bg-brand-500{% else %}bg-pink-200{% endif %}"></span>
+                                <span id="radio-dot-master" class="w-2 h-2 rounded-full bg-brand-500"></span>
                                 <span>ماستر كواليتي</span>
                             </span>
                             {% if product.discount_percentage_master > 0 %}
@@ -298,10 +319,60 @@
                             {% endif %}
                         </div>
                         <div class="flex items-baseline gap-1.5 mt-1 flex-wrap">
+                            {% if active_currency == 'SAR' %}
+                            <span class="text-sm font-bold text-slate-900 font-num">{{ product.price_master_sar }}</span>
+                            <span class="text-[10px] text-slate-500">ر.س</span>
+                            {% if product.compare_at_price_master_sar and product.compare_at_price_master_sar > product.price_master_sar %}
+                            <span class="text-[10px] text-slate-400 line-through font-num">{{ product.compare_at_price_master_sar }}</span>
+                            {% endif %}
+                            {% else %}
                             <span class="text-sm font-bold text-slate-900 font-num">{{ product.price_master_yer|floatformat:0 }}</span>
                             <span class="text-[10px] text-slate-500">ر.ي</span>
                             {% if product.compare_at_price_master_yer and product.compare_at_price_master_yer > product.price_master_yer %}
                             <span class="text-[10px] text-slate-400 line-through font-num">{{ product.compare_at_price_master_yer|floatformat:0 }}</span>
+                            {% endif %}
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- Grade 2: أصلي 100% -->
+                    {% if product.price_original_yer %}
+                    <div 
+                        id="grade-card-original" 
+                        data-grade="original"
+                        data-price-yer="{{ product.price_original_yer|default:0|unlocalize|floatformat:0 }}"
+                        data-price-sar="{{ product.price_original_sar|default:0|unlocalize }}"
+                        data-compare-yer="{{ product.compare_at_price_original_yer|default:0|unlocalize|floatformat:0 }}"
+                        data-compare-sar="{{ product.compare_at_price_original_sar|default:0|unlocalize }}"
+                        data-discount="{{ product.discount_percentage_original|default:0|unlocalize }}"
+                        onclick="setProductGradeFromEl(this)"
+                        class="grade-card p-2.5 rounded-xl border-2 {% if not product.price_master_yer %}border-brand-500 bg-white shadow-2xs{% else %}border-pink-200 bg-white/70 hover:border-pink-300{% endif %} cursor-pointer transition relative"
+                    >
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                                <span id="radio-dot-original" class="w-2 h-2 rounded-full {% if not product.price_master_yer %}bg-brand-500{% else %}bg-pink-200{% endif %}"></span>
+                                <span>أصلي 100%</span>
+                            </span>
+                            {% if product.discount_percentage_original > 0 %}
+                            <span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[9px] font-bold">
+                                خصم {{ product.discount_percentage_original }}%
+                            </span>
+                            {% endif %}
+                        </div>
+                        <div class="flex items-baseline gap-1.5 mt-1 flex-wrap">
+                            {% if active_currency == 'SAR' %}
+                            <span class="text-sm font-bold text-slate-900 font-num">{{ product.price_original_sar }}</span>
+                            <span class="text-[10px] text-slate-500">ر.س</span>
+                            {% if product.compare_at_price_original_sar and product.compare_at_price_original_sar > product.price_original_sar %}
+                            <span class="text-[10px] text-slate-400 line-through font-num">{{ product.compare_at_price_original_sar }}</span>
+                            {% endif %}
+                            {% else %}
+                            <span class="text-sm font-bold text-slate-900 font-num">{{ product.price_original_yer|floatformat:0 }}</span>
+                            <span class="text-[10px] text-slate-500">ر.ي</span>
+                            {% if product.compare_at_price_original_yer and product.compare_at_price_original_yer > product.price_original_yer %}
+                            <span class="text-[10px] text-slate-400 line-through font-num">{{ product.compare_at_price_original_yer|floatformat:0 }}</span>
+                            {% endif %}
                             {% endif %}
                         </div>
                     </div>
@@ -310,17 +381,17 @@
             </div>
             {% endif %}
 
-            <!-- Immediate Add to Cart & Buy Actions Form -->
-            <form hx-post="{% url 'store:cart_add' %}" hx-target="#cart-badge-container" hx-disabled-elt="find button[type='submit']" class="space-y-3 pt-1">
+            <!-- Immediate Add to Cart & Buy Now Actions Form -->
+            <form id="product-detail-cart-form" hx-post="{% url 'store:cart_add' %}" hx-target="#cart-badge-container" hx-disabled-elt="find button[type='submit']" class="bv-add-to-cart-form space-y-3 pt-1" data-product-id="{{ product.id }}" data-product-name="{{ product.name_ar }}">
                 <input type="hidden" name="product_id" value="{{ product.id }}">
-                <input type="hidden" id="selected-grade-input" name="grade" value="{% if product.has_grades %}{% if product.price_original_yer %}original{% else %}master{% endif %}{% endif %}">
+                <input type="hidden" id="selected-grade-input" name="grade" value="{% if product.has_grades %}{% if product.price_master_yer %}master{% else %}original{% endif %}{% endif %}">
                 
                 <div class="flex items-center gap-2.5 sm:gap-3">
                     <!-- Quantity Stepper -->
-                    <div class="flex items-center border border-pink-200 rounded-xl bg-white p-1">
-                        <button type="button" onclick="const q = document.getElementById('qty-input'); if(parseInt(q.value || '1', 10) > 1) q.value = parseInt(q.value, 10) - 1;" class="w-9 h-9 rounded-lg hover:bg-pink-50 flex items-center justify-center font-bold text-slate-700 text-sm cursor-pointer" aria-label="تقليل الكمية">-</button>
-                        <input type="number" id="qty-input" name="quantity" value="1" min="1" max="{{ product.stock_quantity|default:99 }}" class="w-10 text-center text-xs font-black font-num bg-transparent focus:outline-none">
-                        <button type="button" onclick="const q = document.getElementById('qty-input'); const max = parseInt(q.max || '99', 10); if(parseInt(q.value || '1', 10) < max) q.value = parseInt(q.value || '1', 10) + 1;" class="w-9 h-9 rounded-lg hover:bg-pink-50 flex items-center justify-center font-bold text-slate-700 text-sm cursor-pointer" aria-label="زيادة الكمية">+</button>
+                    <div class="flex items-center border-2 border-pink-200 rounded-2xl bg-white p-1 shadow-2xs">
+                        <button type="button" onclick="const q = document.getElementById('qty-input'); if(parseInt(q.value || '1', 10) > 1) q.value = parseInt(q.value, 10) - 1;" class="w-9 h-9 rounded-xl hover:bg-pink-50 flex items-center justify-center font-black text-slate-700 text-base cursor-pointer" aria-label="تقليل الكمية">-</button>
+                        <input type="number" id="qty-input" name="quantity" value="1" min="1" max="{{ product.stock_quantity|default:99 }}" class="w-10 text-center text-sm font-black font-num bg-transparent focus:outline-none">
+                        <button type="button" onclick="const q = document.getElementById('qty-input'); const max = parseInt(q.max || '99', 10); if(parseInt(q.value || '1', 10) < max) q.value = parseInt(q.value || '1', 10) + 1;" class="w-9 h-9 rounded-xl hover:bg-pink-50 flex items-center justify-center font-black text-slate-700 text-base cursor-pointer" aria-label="زيادة الكمية">+</button>
                     </div>
 
                     <!-- Add to Cart CTA -->
@@ -328,43 +399,109 @@
                     <button 
                         type="button" 
                         disabled 
-                        class="flex-1 py-3 px-5 rounded-xl bg-slate-200 text-slate-500 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-not-allowed min-h-[46px]"
+                        class="flex-1 py-3.5 px-5 rounded-2xl bg-slate-200 text-slate-500 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-not-allowed min-h-[48px]"
                     >
                         <span>نفد من المخزون حالياً</span>
                     </button>
                     {% else %}
                     <button 
                         type="submit" 
-                        class="flex-1 py-3 px-5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm shadow-xs transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer min-h-[46px] active:scale-98"
-                        hx-on::after-request="if(event.detail.successful && event.detail.xhr.getResponseHeader('HX-Trigger') === 'cartUpdated' && typeof showToast === 'function') showToast('تمت إضافة {{ product.name_ar|escapejs }} إلى سلة المشتريات بنجاح');"
+                        class="bv-add-to-cart-btn flex-1 py-3.5 px-5 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-extrabold text-xs sm:text-sm shadow-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer min-h-[48px] active:scale-98"
                     >
-                        <i data-lucide="shopping-bag" class="w-4 h-4"></i>
-                        <span>إضافة للسلة</span>
+                        <i data-lucide="shopping-bag" class="w-4 h-4 bv-atc-icon"></i>
+                        <span class="bv-atc-label">إضافة للسلة</span>
                     </button>
                     {% endif %}
                 </div>
 
+                {% if product.stock_quantity > 0 %}
+                <!-- Direct Instant Checkout CTA (اطلب الآن مباشرة) -->
+                <button
+                    type="button"
+                    id="product-buy-now-btn"
+                    onclick="buyProductNow(this)"
+                    class="w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-black text-white font-extrabold text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99]"
+                >
+                    <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>
+                    <span>اطلب الآن — إتمام الطلب والدفع فوراً</span>
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </button>
+                {% endif %}
+
                 <!-- Action Buttons: WhatsApp & Gift Order -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <a 
                         id="whatsapp-inquiry-btn"
                         href="https://wa.me/{{ store_settings.contact_whatsapp|urlencode }}?text={{ 'مرحباً، أود الطلب: '|urlencode }}{{ product.name_ar|urlencode }}" 
                         target="_blank"
-                        class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-pink-50 text-slate-800 border border-pink-200 font-medium text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                        class="w-full py-2.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-800 hover:text-white border border-emerald-200 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
                     >
-                        <i data-lucide="message-circle" class="w-3.5 h-3.5 text-emerald-600"></i>
-                        <span>طلب عبر واتساب</span>
+                        <i data-lucide="message-circle" class="w-4 h-4"></i>
+                        <span>طلب سريع عبر واتساب</span>
                     </a>
 
                     <a 
-                        href="{% url 'store:gift_builder' %}?perfume_id={{ product.id }}"
-                        class="w-full py-2.5 px-4 rounded-xl bg-pink-50/60 hover:bg-brand-50 text-brand-700 border border-pink-200 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                        href="{% if product.category.category_type == 'perfumes' or product.category.parent.category_type == 'perfumes' %}{% url 'store:gift_builder' %}?perfume_id={{ product.id }}{% else %}{% url 'store:gift_builder' %}?accessory_id={{ product.id }}{% endif %}"
+                        class="w-full py-2.5 px-4 rounded-xl bg-pink-50/80 hover:bg-brand-500 text-brand-700 hover:text-white border border-pink-200 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
                     >
-                        <i data-lucide="gift" class="w-3.5 h-3.5 text-brand-600"></i>
-                        <span>تجهيز كباقة إهداء</span>
+                        <i data-lucide="gift" class="w-4 h-4"></i>
+                        <span>تجهيز كباقة إهداء ملكية</span>
                     </a>
                 </div>
             </form>
+
+            <!-- How to Order Step-by-Step Guide (طريقة إتمام الطلب بوضوح) -->
+            <div class="p-4 rounded-2xl bg-gradient-to-br from-pink-50/70 via-white to-amber-50/40 border border-pink-200 shadow-2xs space-y-3">
+                <div class="flex items-center gap-2">
+                    <div class="w-7 h-7 rounded-xl bg-brand-500 text-white flex items-center justify-center shrink-0">
+                        <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
+                    </div>
+                    <h3 class="text-xs sm:text-sm font-black text-slate-900">طريقة إتمام الطلب بكل سهولة:</h3>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
+                    <div class="p-2.5 rounded-xl bg-white border border-pink-100 flex items-start gap-2">
+                        <span class="w-5 h-5 rounded-full bg-brand-500 text-white font-black text-[10px] flex items-center justify-center shrink-0 font-num mt-0.5">1</span>
+                        <div>
+                            <p class="font-bold text-slate-900">اختر الدرجة والكمية</p>
+                            <p class="text-slate-500 mt-0.5 leading-snug">اضغط "إضافة للسلة" أو "اطلب الآن" للانتقال مباشرة.</p>
+                        </div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-white border border-pink-100 flex items-start gap-2">
+                        <span class="w-5 h-5 rounded-full bg-brand-500 text-white font-black text-[10px] flex items-center justify-center shrink-0 font-num mt-0.5">2</span>
+                        <div>
+                            <p class="font-bold text-slate-900">أدخل عنوانك وطريقة الدفع</p>
+                            <p class="text-slate-500 mt-0.5 leading-snug">كريمي، محافظ إلكترونية، الراجحي، أو الدفع عند الاستلام.</p>
+                        </div>
+                    </div>
+                    <div class="p-2.5 rounded-xl bg-white border border-pink-100 flex items-start gap-2">
+                        <span class="w-5 h-5 rounded-full bg-emerald-600 text-white font-black text-[10px] flex items-center justify-center shrink-0 font-num mt-0.5">3</span>
+                        <div>
+                            <p class="font-bold text-slate-900">استلام سريع وفحص</p>
+                            <p class="text-slate-500 mt-0.5 leading-snug">توصيل خلال 24-48 ساعة لكافة المحافظات مع ضمان الأصالة.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Product Specifications Badges (if defined) -->
+            {% if specifications %}
+            <div class="p-4 rounded-2xl bg-white border border-pink-200 shadow-2xs space-y-2.5">
+                <h3 class="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-brand-600"></i>
+                    <span>بيانات ومواصفات المنتج</span>
+                </h3>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                    {% for spec_key, spec_val in specifications.items %}
+                    {% if spec_val %}
+                    <div class="p-2.5 rounded-xl bg-pink-50/40 border border-pink-100">
+                        <span class="text-[10px] text-slate-500 font-bold block">{{ spec_key }}</span>
+                        <span class="text-xs font-extrabold text-slate-900 block mt-0.5">{{ spec_val }}</span>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
 
             <!-- Compact Product Information -->
             <div class="pt-2 space-y-2 text-xs">
@@ -460,44 +597,82 @@
         thumbBtn.classList.add('border-brand-600', 'ring-2', 'ring-brand-200/90', 'shadow-xs');
     }
 
-    function setProductGrade(grade, priceYer, priceSar, compareYer, discountPercent) {
+    var detailActiveCurrency = "{% if active_currency == 'SAR' %}SAR{% else %}YER{% endif %}";
+
+    function setProductGradeFromEl(el) {
+        if (!el) return;
+        setProductGrade(
+            el.dataset.grade || 'master',
+            el.dataset.priceYer || 0,
+            el.dataset.priceSar || 0,
+            el.dataset.compareYer || 0,
+            el.dataset.discount || 0,
+            el.dataset.compareSar || 0
+        );
+    }
+
+    function setProductGrade(grade, priceYer, priceSar, compareYer, discountPercent, compareSar) {
         const gradeInput = document.getElementById('selected-grade-input');
         if (gradeInput) gradeInput.value = grade;
-        
-        const priceYerEl = document.getElementById('display-price-yer');
-        if (priceYerEl) priceYerEl.innerText = Number(priceYer).toLocaleString();
-        
-        const priceSarEl = document.getElementById('display-price-sar');
-        if (priceSarEl) priceSarEl.innerText = priceSar;
 
-        // Dynamic Strikethrough Compare Price & Discount Badge
-        const compareEl = document.getElementById('display-compare-price-yer');
+        const yerNum = Number(priceYer || 0);
+        const sarNum = Number(priceSar || 0);
+        const cmpYerNum = Number(compareYer || 0);
+        const cmpSarNum = Number(compareSar || (cmpYerNum > yerNum ? Math.ceil(cmpYerNum / (Number("{{ store_settings.yer_per_sar|default:530|unlocalize }}") || 530)) : 0));
+        const pct = Number(discountPercent || 0);
+
+        const primaryEl = document.getElementById('display-price-primary');
+        const secondaryEl = document.getElementById('display-price-secondary');
+        const compareEl = document.getElementById('display-compare-price');
         const badgeEl = document.getElementById('display-discount-badge');
         const badgeVal = document.getElementById('display-discount-val');
+        const imgBadgeEl = document.getElementById('detail-discount-badge');
+        const imgBadgeVal = document.getElementById('detail-discount-badge-val');
 
-        if (compareYer && Number(compareYer) > Number(priceYer)) {
+        if (detailActiveCurrency === 'SAR') {
+            if (primaryEl) primaryEl.innerText = sarNum;
+            if (secondaryEl) secondaryEl.innerText = yerNum.toLocaleString();
             if (compareEl) {
-                compareEl.innerText = Number(compareYer).toLocaleString() + ' ر.ي';
-                compareEl.classList.remove('hidden');
-            }
-            if (badgeEl && discountPercent > 0) {
-                if (badgeVal) badgeVal.innerText = discountPercent;
-                badgeEl.classList.remove('hidden');
+                if (cmpSarNum > sarNum) {
+                    compareEl.innerText = `${cmpSarNum} ر.س`;
+                    compareEl.classList.remove('hidden');
+                } else {
+                    compareEl.classList.add('hidden');
+                }
             }
         } else {
-            if (compareEl) compareEl.classList.add('hidden');
-            if (badgeEl) badgeEl.classList.add('hidden');
+            if (primaryEl) primaryEl.innerText = yerNum.toLocaleString();
+            if (secondaryEl) secondaryEl.innerText = sarNum;
+            if (compareEl) {
+                if (cmpYerNum > yerNum) {
+                    compareEl.innerText = `${cmpYerNum.toLocaleString()} ر.ي`;
+                    compareEl.classList.remove('hidden');
+                } else {
+                    compareEl.classList.add('hidden');
+                }
+            }
         }
-        
+
+        if (pct > 0) {
+            if (badgeVal) badgeVal.innerText = pct;
+            if (badgeEl) badgeEl.classList.remove('hidden');
+            if (imgBadgeVal) imgBadgeVal.innerText = pct;
+            if (imgBadgeEl) imgBadgeEl.classList.remove('hidden');
+        } else {
+            if (badgeEl) badgeEl.classList.add('hidden');
+            if (imgBadgeEl) imgBadgeEl.classList.add('hidden');
+        }
+
         const originalCard = document.getElementById('grade-card-original');
         const masterCard = document.getElementById('grade-card-master');
         const dotOriginal = document.getElementById('radio-dot-original');
         const dotMaster = document.getElementById('radio-dot-master');
-        
+
         const whatsappBtn = document.getElementById('whatsapp-inquiry-btn');
         const productName = "{{ product.name_ar|escapejs }}";
         const storePhone = "{{ store_settings.contact_whatsapp }}";
-        
+        const gradeLabel = grade === 'original' ? 'أصلي 100%' : 'ماستر كواليتي';
+
         if (grade === 'original') {
             if (originalCard) {
                 originalCard.className = "grade-card p-2.5 rounded-xl border-2 border-brand-500 bg-white cursor-pointer transition relative shadow-2xs";
@@ -507,11 +682,6 @@
             }
             if (dotOriginal) dotOriginal.className = "w-2 h-2 rounded-full bg-brand-500";
             if (dotMaster) dotMaster.className = "w-2 h-2 rounded-full bg-pink-200";
-            
-            if (whatsappBtn) {
-                const msg = encodeURIComponent(`مرحباً، أود الاستفسار عن ${productName} (أصلي 100%) بسعر ${Number(priceYer).toLocaleString()} ر.ي`);
-                whatsappBtn.href = `https://wa.me/${storePhone}?text=${msg}`;
-            }
         } else {
             if (masterCard) {
                 masterCard.className = "grade-card p-2.5 rounded-xl border-2 border-brand-500 bg-white cursor-pointer transition relative shadow-2xs";
@@ -521,12 +691,62 @@
             }
             if (dotMaster) dotMaster.className = "w-2 h-2 rounded-full bg-brand-500";
             if (dotOriginal) dotOriginal.className = "w-2 h-2 rounded-full bg-pink-200";
-            
-            if (whatsappBtn) {
-                const msg = encodeURIComponent(`مرحباً، أود الاستفسار عن ${productName} (ماستر كواليتي) بسعر ${Number(priceYer).toLocaleString()} ر.ي`);
-                whatsappBtn.href = `https://wa.me/${storePhone}?text=${msg}`;
-            }
+        }
+
+        if (whatsappBtn) {
+            const msg = encodeURIComponent(`مرحباً، أود الاستفسار عن ${productName} (${gradeLabel}) بسعر ${yerNum.toLocaleString()} ر.ي (${sarNum} ر.س)`);
+            whatsappBtn.href = `https://wa.me/${storePhone}?text=${msg}`;
         }
     }
+
+    async function buyProductNow(btn) {
+        const form = document.getElementById('product-detail-cart-form');
+        if (!form) return;
+        const origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.classList.add('opacity-75');
+        btn.innerHTML = '<span>جاري تجهيز الطلب...</span>';
+        try {
+            const csrfEl = document.getElementById('bv-csrf-token');
+            const csrfToken = (csrfEl && csrfEl.dataset.token) ? csrfEl.dataset.token : '';
+            const formData = new FormData(form);
+            const res = await fetch("{% url 'store:cart_add' %}", {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrfToken },
+                body: formData
+            });
+            const trigger = res.headers.get('HX-Trigger') || '';
+            if (!res.ok) {
+                if (typeof showToast === 'function') showToast('تعذر إضافة المنتج للسلة حالياً، يرجى المحاولة مرة أخرى.', 'error');
+                btn.disabled = false;
+                btn.classList.remove('opacity-75');
+                btn.innerHTML = origHtml;
+                if (window.lucide) window.lucide.createIcons(btn);
+                return;
+            }
+            if (trigger === 'outOfStock') {
+                if (typeof showToast === 'function') showToast('نعتذر، هذا المنتج غير متوفر في المخزون حالياً.', 'error');
+                btn.disabled = false;
+                btn.classList.remove('opacity-75');
+                btn.innerHTML = origHtml;
+                if (window.lucide) window.lucide.createIcons(btn);
+                return;
+            }
+            window.location.href = "{% url 'store:checkout' %}";
+        } catch (err) {
+            if (typeof showToast === 'function') showToast('تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى.', 'error');
+            btn.disabled = false;
+            btn.classList.remove('opacity-75');
+            btn.innerHTML = origHtml;
+            if (window.lucide) window.lucide.createIcons(btn);
+        }
+    }
+
+    (function initProductDetailWhatsapp() {
+        const defaultCard = document.getElementById('grade-card-master') || document.getElementById('grade-card-original');
+        if (defaultCard) {
+            setProductGradeFromEl(defaultCard);
+        }
+    })();
 </script>
 {% endblock %}

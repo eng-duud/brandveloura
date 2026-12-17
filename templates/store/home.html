@@ -1,7 +1,9 @@
 {% extends 'base.html' %}
 {% load image_optimization %}
 
-{% block title %}{{ store_settings.store_name }} — متجر العطور والساعات ومستحضرات التجميل{% endblock %}
+{% block title %}{{ store_settings.store_name }} | فيلورا — براند فيلورا (Veloura) للعطور والساعات ومستحضرات التجميل{% endblock %}
+{% block meta_description %}متجر فيلورا (براند فيلورا / Brand Veloura / Veloura) — تسوق أحدث العطور العالمية الأصلية والماستر، الساعات الفاخرة ومستحضرات التجميل وباقات الإهداء الملكية مع توصيل سريع في اليمن والسعودية.{% endblock %}
+{% block og_title %}{{ store_settings.store_name }} | فيلورا — براند فيلورا (Veloura){% endblock %}
 
 {% block extra_head %}
 {% if banners %}

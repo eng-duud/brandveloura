@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.db import transaction
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from store.cache_backend import ResilientRedisCache, inspect_redis_health
 from store.cache_service import (
@@ -457,7 +458,7 @@ class HTMXAndFunctionalSecurityTests(TestCase):
         self.assertGreater(self.client.session.get('cart_expires_at', 0), 0)
         self.assertEqual(
             self.client.session.get('gift_data', {}).get('preferred_delivery_date'),
-            (date.today() + timedelta(days=1)).isoformat(),
+            (timezone.localdate() + timedelta(days=1)).isoformat(),
         )
 
     def test_csrf_enforced_on_mutations_and_notification_open_redirect_blocked(self):
