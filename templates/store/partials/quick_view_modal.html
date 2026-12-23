@@ -263,7 +263,10 @@
                     <span>اطلب الآن — إتمام الطلب والدفع فوراً</span>
                 </button>
                 {% endif %}
+            </form>
 
+            <!-- Sibling Actions Outside Cart Form (Prevents hx-target="#cart-badge-container" inheritance) -->
+            <div class="space-y-2.5 pt-2.5">
                 <!-- Payment & Delivery Summary Strip -->
                 <div class="p-2 rounded-xl bg-pink-50/50 border border-pink-100 text-[10px] text-slate-600 flex items-center justify-center gap-2 flex-wrap text-center">
                     <span>✓ دفع بالكريمي والمحافظ وعند الاستلام</span>
@@ -281,11 +284,14 @@
                 </a>
 
                 <!-- Full Product Details Link -->
-                <a href="{% url 'store:product_detail' slug=product.slug %}"
+                <a id="modal-full-product-link"
+                    href="{% url 'store:product_detail' slug=product.slug %}"
+                    hx-boost="false"
+                    onclick="closeQuickViewModal()"
                     class="w-full py-2 px-3 rounded-xl bg-white hover:bg-pink-50 border border-pink-200 text-center block text-xs text-brand-700 font-extrabold transition shadow-2xs">
                     عرض كامل صفحة المنتج والتفاصيل &larr;
                 </a>
-            </form>
+            </div>
 
         </div>
     </div>

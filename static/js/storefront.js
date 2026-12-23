@@ -1241,6 +1241,10 @@
 
         document.body.addEventListener('htmx:afterSwap', function (evt) {
             const target = evt.detail && evt.detail.target;
+            if (target === document.body) {
+                closeQuickViewModal();
+                document.body.style.overflow = '';
+            }
             if (window.lucide) window.lucide.createIcons(target || document);
             if (target && target.id === 'quick-view-content') {
                 openQuickViewModal();

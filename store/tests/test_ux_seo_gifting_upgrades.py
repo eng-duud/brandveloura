@@ -393,3 +393,46 @@ class UxSeoGiftingUpgradesTest(TestCase):
         self.assertIn('وصف المنتج', detail_html)
         self.assertNotIn('الوصف والمواصفات', detail_html)
         self.assertNotIn('المكونات العطرية', detail_html)
+
+    # Regression checks: hx-boost-safe wizard CSS, decoupled calc bridge, and product/gift links outside cart forms
+    def test_htmx_boost_safe_gift_wizard_and_product_links(self):
+        # 1. Gift builder CSS lives inside <body> (after <body tag) so hx-boost preserves it
+        gift_html = self.client.get(reverse('store:gift_builder')).content.decode('utf-8')
+        body_pos = gift_html.index('<body')
+        pane_style_pos = gift_html.index('.wizard-step-pane')
+        self.assertGreater(pane_style_pos, body_pos)
+
+        # 2. Steps 2, 3, and 4 start hidden (class + native hidden attr) while Step 1 is active
+        self.assertIn('id="step-pane-1" class="wizard-step-pane active space-y-5"', gift_html)
+        for step_num in (2, 3, 4):
+            self.assertIn(
+                f'id="step-pane-{step_num}" class="wizard-step-pane hidden space-y-5" hidden',
+                gift_html,
+            )
+
+        # 3. Form has hx-boost="false" and no hx-target; decoupled #gift-calc-bridge carries HTMX calc attributes
+        form_start = gift_html.index('id="gift-builder-form"')
+        form_open_tag = gift_html[form_start:gift_html.index('>', form_start) + 1]
+        self.assertIn('hx-boost="false"', form_open_tag)
+        self.assertNotIn('hx-target="#gift-summary-card"', form_open_tag)
+        bridge_start = gift_html.index('id="gift-calc-bridge"')
+        bridge_open_tag = gift_html[bridge_start:gift_html.index('>', bridge_start) + 1]
+        self.assertIn('hx-trigger="bvGiftCalc"', bridge_open_tag)
+        self.assertIn('hx-include="#gift-builder-form"', bridge_open_tag)
+        self.assertIn('hx-target="#gift-summary-card"', bridge_open_tag)
+
+        # 4. Quick view modal closes </form> before #modal-full-product-link and disables hx-boost on it
+        qv_html = self.client.get(reverse('store:product_modal', kwargs={'slug': self.perfume1.slug})).content.decode('utf-8')
+        qv_form_close = qv_html.index('</form>', qv_html.index('id="modal-cart-form"'))
+        qv_link_pos = qv_html.index('id="modal-full-product-link"')
+        self.assertGreater(qv_link_pos, qv_form_close)
+        qv_link_tag = qv_html[qv_html.rfind('<a', 0, qv_link_pos):qv_html.index('>', qv_link_pos) + 1]
+        self.assertIn(f'href="/products/{self.perfume1.slug}/"', qv_link_tag)
+        self.assertIn('hx-boost="false"', qv_link_tag)
+        self.assertIn('closeQuickViewModal()', qv_link_tag)
+
+        # 5. Product detail closes </form> before the gift builder link ("تجهيز كباقة إهداء ملكية")
+        detail_html = self.client.get(reverse('store:product_detail', kwargs={'slug': self.perfume1.slug})).content.decode('utf-8')
+        detail_form_close = detail_html.index('</form>', detail_html.index('id="product-detail-cart-form"'))
+        gift_link_pos = detail_html.index('تجهيز كباقة إهداء ملكية')
+        self.assertGreater(gift_link_pos, detail_form_close)

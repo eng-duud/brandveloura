@@ -5,7 +5,8 @@
 
 {% block title %}صانع الهدية الملكي | {{ store_settings.store_name }}{% endblock %}
 
-{% block extra_head %}
+{% block content %}
+<div id="gift-builder-page-wrap" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-36 sm:pb-24 transition-all">
 <style>
     /* Product Card Selection Styles */
     .gift-item-card {
@@ -59,10 +60,6 @@
         to { opacity: 1; transform: translateY(0); }
     }
 </style>
-{% endblock %}
-
-{% block content %}
-<div id="gift-builder-page-wrap" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-24 sm:pb-24 transition-all">
 
     <!-- Top Breadcrumb & Headline -->
     <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -109,7 +106,7 @@
     </div>
 
     <!-- Stepper Progress Header (شريط التقدم الأنيق خطوة بخطوة) -->
-    <div class="bg-white rounded-3xl p-4 sm:p-5 border border-pink-200 shadow-sm mb-8">
+    <div id="gift-wizard-stepper" class="scroll-mt-20 bg-white rounded-3xl p-4 sm:p-5 border border-pink-200 shadow-sm mb-8">
         <!-- Connecting Progress Bar Line -->
         <div class="relative mb-4 hidden sm:block">
             <div class="absolute top-1/2 left-0 right-0 -translate-y-1/2 h-1.5 bg-pink-100 rounded-full z-0"></div>
@@ -189,10 +186,7 @@
         id="gift-builder-form" 
         method="POST" 
         action="{% url 'store:gift_builder' %}" 
-        hx-post="{% url 'store:gift_calculate' %}"
-        hx-trigger="bvGiftCalc"
-        hx-target="#gift-summary-card"
-        hx-swap="outerHTML"
+        hx-boost="false"
         onsubmit="return validateGiftBuilderForm()"
     >
         {% csrf_token %}
@@ -464,21 +458,6 @@
                     </button>
                 </div>
 
-                <!-- Step 1 Bottom Action -->
-                <div class="pt-4 border-t border-pink-100 flex items-center justify-between gap-3">
-                    <p class="text-xs text-slate-500 hidden sm:block">
-                        يمكنك تعديل محتويات الصندوق في أي وقت.
-                    </p>
-                    <button 
-                        type="button" 
-                        onclick="proceedToStep(2)" 
-                        class="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
-                    >
-                        <span>الخطوة التالية: الملحقات</span>
-                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
-                    </button>
-                </div>
-
             </div>
         </section>
 
@@ -486,7 +465,7 @@
         <!-- ======================================================== -->
         <!-- STEP 2: ACCESSORIES SELECTION (الساعات والمكياج) -->
         <!-- ======================================================== -->
-        <section id="step-pane-2" class="wizard-step-pane space-y-5">
+        <section id="step-pane-2" class="wizard-step-pane hidden space-y-5" hidden>
             <div class="bg-white rounded-3xl p-5 sm:p-6 border border-pink-200 shadow-sm space-y-4">
                 
                 <!-- Section Header -->
@@ -623,27 +602,6 @@
                     </button>
                 </div>
 
-                <!-- Step 2 Bottom Actions -->
-                <div class="pt-4 border-t border-pink-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                    <button 
-                        type="button" 
-                        onclick="goToStep(1)" 
-                        class="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-2xl bg-white hover:bg-pink-50 text-slate-700 border border-pink-200 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                        <i data-lucide="arrow-right" class="w-4 h-4"></i>
-                        <span>العودة للعطور</span>
-                    </button>
-
-                    <button 
-                        type="button" 
-                        onclick="goToStep(3)" 
-                        class="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
-                    >
-                        <span>الخطوة التالية: التغليف والكرت</span>
-                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
-                    </button>
-                </div>
-
             </div>
         </section>
 
@@ -651,7 +609,7 @@
         <!-- ======================================================== -->
         <!-- STEP 3: WRAPPING, GREETING CARD & RECIPIENT (التغليف والكرت) -->
         <!-- ======================================================== -->
-        <section id="step-pane-3" class="wizard-step-pane space-y-5">
+        <section id="step-pane-3" class="wizard-step-pane hidden space-y-5" hidden>
             <div class="bg-white rounded-3xl p-5 sm:p-6 border border-pink-200 shadow-sm space-y-6">
                 
                 <!-- Section Header -->
@@ -838,27 +796,6 @@
 
                 </div>
 
-                <!-- Step 3 Bottom Actions -->
-                <div class="pt-4 border-t border-pink-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                    <button 
-                        type="button" 
-                        onclick="goToStep(2)" 
-                        class="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-2xl bg-white hover:bg-pink-50 text-slate-700 border border-pink-200 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                        <i data-lucide="arrow-right" class="w-4 h-4"></i>
-                        <span>العودة للملحقات</span>
-                    </button>
-
-                    <button 
-                        type="button" 
-                        onclick="proceedToStep(4)" 
-                        class="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
-                    >
-                        <span>معاينة وتأكيد الهدية</span>
-                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
-                    </button>
-                </div>
-
             </div>
         </section>
 
@@ -866,7 +803,7 @@
         <!-- ======================================================== -->
         <!-- STEP 4: REVIEW & CONFIRM CHECKOUT (المعاينة والدفع) -->
         <!-- ======================================================== -->
-        <section id="step-pane-4" class="wizard-step-pane space-y-5">
+        <section id="step-pane-4" class="wizard-step-pane hidden space-y-5" hidden>
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 
                 <!-- Review List (8 cols) -->
@@ -937,6 +874,18 @@
 
     </form>
 
+    <!-- Decoupled HTMX Live Calculation Bridge (Prevents hx-target inheritance inside the form) -->
+    <div
+        id="gift-calc-bridge"
+        class="hidden"
+        aria-hidden="true"
+        hx-post="{% url 'store:gift_calculate' %}"
+        hx-trigger="bvGiftCalc"
+        hx-include="#gift-builder-form"
+        hx-target="#gift-summary-card"
+        hx-swap="outerHTML"
+    ></div>
+
 </div>
 
 <!-- ======================================================== -->
@@ -947,50 +896,52 @@
     id="floating-gift-tray" 
     class="fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 text-white backdrop-blur-md border-t border-brand-500/40 shadow-2xl px-4 py-3 transform transition-transform duration-300"
 >
-    <div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
+    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
         
-        <!-- Left / Start: Box Items Mini Thumbnails & Counter -->
-        <div class="flex items-center gap-3 min-w-0">
-            <!-- Box Icon with Counter Badge -->
-            <div class="relative shrink-0">
-                <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-brand-600 to-pink-500 flex items-center justify-center text-white shadow-sm">
-                    <i data-lucide="gift" class="w-5 h-5"></i>
+        <!-- Top/Start Row: Box Items Info + Live Price -->
+        <div class="flex items-center justify-between gap-3 flex-1 min-w-0">
+            <div class="flex items-center gap-3 min-w-0">
+                <!-- Box Icon with Counter Badge -->
+                <div class="relative shrink-0">
+                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-brand-600 to-pink-500 flex items-center justify-center text-white shadow-sm">
+                        <i data-lucide="gift" class="w-5 h-5"></i>
+                    </div>
+                    <span id="tray-total-count-badge" class="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-black font-num shadow-sm">
+                        0
+                    </span>
                 </div>
-                <span id="tray-total-count-badge" class="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-emerald-500 text-white text-[10px] font-black font-num shadow-sm">
-                    0
-                </span>
+
+                <!-- Items Avatars Stack -->
+                <div class="hidden sm:flex items-center -space-x-2 space-x-reverse overflow-hidden max-w-[200px]" id="tray-avatars-container">
+                    <!-- Avatars injected via JS -->
+                </div>
+
+                <div class="min-w-0 leading-tight">
+                    <span class="text-[11px] text-pink-300 font-bold block">صندوق هديتي</span>
+                    <span class="text-xs font-bold text-white block truncate" id="tray-summary-text">
+                        اختر عطراً أو ملحقاً للصندوق
+                    </span>
+                </div>
             </div>
 
-            <!-- Items Avatars Stack -->
-            <div class="hidden sm:flex items-center -space-x-2 space-x-reverse overflow-hidden max-w-[200px]" id="tray-avatars-container">
-                <!-- Avatars injected via JS -->
-            </div>
-
-            <div class="min-w-0 leading-tight">
-                <span class="text-[11px] text-pink-300 font-bold block">صندوق هديتي</span>
-                <span class="text-xs font-bold text-white block truncate" id="tray-summary-text">
-                    اختر عطراً أو ملحقاً للصندوق
-                </span>
-            </div>
-        </div>
-
-        <!-- Center: Live Price -->
-        <div class="text-left shrink-0">
-            <span class="text-[10px] text-slate-400 block">الإجمالي التقديري:</span>
-            <div class="flex items-baseline gap-1">
-                <span class="text-base sm:text-lg font-black text-white font-num" id="tray-price-primary">0</span>
-                <span class="text-[10px] text-pink-300" id="tray-unit-primary">{% if active_currency == 'SAR' %}ر.س{% else %}ر.ي{% endif %}</span>
-                <span class="text-[10px] text-emerald-400 font-bold mr-1 hidden sm:inline" id="tray-price-secondary"></span>
+            <!-- Live Price -->
+            <div class="text-left shrink-0">
+                <span class="text-[10px] text-slate-400 block">الإجمالي التقديري:</span>
+                <div class="flex items-baseline gap-1">
+                    <span class="text-base sm:text-lg font-black text-white font-num" id="tray-price-primary">0</span>
+                    <span class="text-[10px] text-pink-300" id="tray-unit-primary">{% if active_currency == 'SAR' %}ر.س{% else %}ر.ي{% endif %}</span>
+                    <span class="text-[10px] text-emerald-400 font-bold mr-1 hidden sm:inline" id="tray-price-secondary"></span>
+                </div>
             </div>
         </div>
 
-        <!-- Right / Action Buttons -->
-        <div class="shrink-0 flex items-center gap-2">
+        <!-- Action Buttons -->
+        <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
             <button
                 type="button"
                 id="tray-prev-btn"
                 onclick="onTrayPrevClicked()"
-                class="hidden min-h-[42px] px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold items-center gap-1 transition cursor-pointer"
+                class="hidden min-h-[42px] px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0"
             >
                 <i data-lucide="chevron-right" class="w-4 h-4"></i>
                 <span>السابق</span>
@@ -999,9 +950,9 @@
                 type="button" 
                 id="tray-next-btn"
                 onclick="onTrayNextClicked()" 
-                class="min-h-[42px] px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer shadow-md active:scale-95"
+                class="min-h-[42px] px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-md active:scale-95 flex-1 sm:flex-initial whitespace-nowrap"
             >
-                <span id="tray-btn-label">الخطوة التالية: الملحقات</span>
+                <span id="tray-btn-label">التالي: الملحقات</span>
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
             </button>
         </div>
@@ -1114,13 +1065,13 @@
     }
 
     function syncStepNavigationUI(step) {
-        // 1. Hide all step panes, show active
+        // 1. Hide all step panes, show active (redundant class + attr + inline style for hx-boost safety)
         document.querySelectorAll('.wizard-step-pane').forEach((pane, idx) => {
-            if (idx + 1 === step) {
-                pane.classList.add('active');
-            } else {
-                pane.classList.remove('active');
-            }
+            const isCurrent = (idx + 1 === step);
+            pane.classList.toggle('active', isCurrent);
+            pane.classList.toggle('hidden', !isCurrent);
+            pane.hidden = !isCurrent;
+            pane.style.display = isCurrent ? 'block' : 'none';
         });
 
         // 2. Update Progress Bar width
@@ -1173,8 +1124,8 @@
             }
         }
         if (trayBtnLabel) {
-            if (step === 1) trayBtnLabel.innerText = 'الخطوة التالية: الملحقات';
-            else if (step === 2) trayBtnLabel.innerText = 'الخطوة التالية: الكرت';
+            if (step === 1) trayBtnLabel.innerText = 'التالي: الملحقات';
+            else if (step === 2) trayBtnLabel.innerText = 'التالي: التغليف والكرت';
             else if (step === 3) trayBtnLabel.innerText = 'معاينة الهدية';
             else if (step === 4) trayBtnLabel.innerText = 'تأكيد ودفع';
         }
@@ -1187,12 +1138,21 @@
         }
         if (pageWrap) {
             if (step === 4) {
-                pageWrap.classList.remove('pb-24', 'sm:pb-24');
+                pageWrap.classList.remove('pb-36', 'sm:pb-24', 'pb-24');
                 pageWrap.classList.add('pb-6', 'sm:pb-8');
             } else {
                 pageWrap.classList.remove('pb-6', 'sm:pb-8');
-                pageWrap.classList.add('pb-24', 'sm:pb-24');
+                pageWrap.classList.add('pb-36', 'sm:pb-24');
             }
+        }
+    }
+
+    function scrollToWizardStepper() {
+        const stepper = document.getElementById('gift-wizard-stepper');
+        if (stepper && typeof stepper.scrollIntoView === 'function') {
+            stepper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         }
     }
 
@@ -1202,7 +1162,7 @@
                 notifyGiftValidation('يرجى اختيار عطر أو ملحق واحد على الأقل أولاً لإضافته إلى صندوق الإهداء.');
                 currentStep = 1;
                 syncStepNavigationUI(1);
-                window.scrollTo({ top: 120, behavior: 'smooth' });
+                scrollToWizardStepper();
                 return;
             }
         }
@@ -1214,7 +1174,7 @@
             renderStep4Review();
         }
 
-        window.scrollTo({ top: 120, behavior: 'smooth' });
+        scrollToWizardStepper();
         if (window.lucide) window.lucide.createIcons();
     }
 
@@ -1392,9 +1352,9 @@
 
     // Trigger HTMX Live Calculation
     function triggerLiveCalculation() {
-        const form = document.getElementById('gift-builder-form');
-        if (form && window.htmx) {
-            htmx.trigger(form, 'bvGiftCalc');
+        const bridge = document.getElementById('gift-calc-bridge');
+        if (bridge && window.htmx) {
+            htmx.trigger(bridge, 'bvGiftCalc');
         }
     }
 

@@ -430,28 +430,28 @@
                         <i data-lucide="arrow-left" class="w-4 h-4"></i>
                     </button>
                     {% endif %}
-
-                    <!-- Row 3: Calm Matched Utility Actions (WhatsApp & Gift Builder) -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
-                        <a 
-                            id="whatsapp-inquiry-btn"
-                            href="https://wa.me/{{ store_settings.contact_whatsapp|urlencode }}?text={{ 'مرحباً، أود الطلب: '|urlencode }}{{ product.name_ar|urlencode }}" 
-                            target="_blank"
-                            class="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
-                        >
-                            <i data-lucide="message-circle" class="w-4 h-4 text-emerald-600"></i>
-                            <span>طلب سريع عبر واتساب</span>
-                        </a>
-
-                        <a 
-                            href="{% if product.category.category_type == 'perfumes' or product.category.parent.category_type == 'perfumes' %}{% url 'store:gift_builder' %}?perfume_id={{ product.id }}{% else %}{% url 'store:gift_builder' %}?accessory_id={{ product.id }}{% endif %}"
-                            class="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white hover:bg-pink-50 text-brand-700 border border-pink-200 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
-                        >
-                            <i data-lucide="gift" class="w-4 h-4 text-brand-600"></i>
-                            <span>تجهيز كباقة إهداء ملكية</span>
-                        </a>
-                    </div>
                 </form>
+
+                <!-- Row 3: Calm Matched Utility Actions (Outside Cart Form to prevent hx-target inheritance) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                    <a 
+                        id="whatsapp-inquiry-btn"
+                        href="https://wa.me/{{ store_settings.contact_whatsapp|urlencode }}?text={{ 'مرحباً، أود الطلب: '|urlencode }}{{ product.name_ar|urlencode }}" 
+                        target="_blank"
+                        class="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                    >
+                        <i data-lucide="message-circle" class="w-4 h-4 text-emerald-600"></i>
+                        <span>طلب سريع عبر واتساب</span>
+                    </a>
+
+                    <a 
+                        href="{% if product.category.category_type == 'perfumes' or product.category.parent.category_type == 'perfumes' %}{% url 'store:gift_builder' %}?perfume_id={{ product.id }}{% else %}{% url 'store:gift_builder' %}?accessory_id={{ product.id }}{% endif %}"
+                        class="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white hover:bg-pink-50 text-brand-700 border border-pink-200 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+                    >
+                        <i data-lucide="gift" class="w-4 h-4 text-brand-600"></i>
+                        <span>تجهيز كباقة إهداء ملكية</span>
+                    </a>
+                </div>
 
             </div>
 
