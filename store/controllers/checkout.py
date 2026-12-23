@@ -223,6 +223,7 @@ def checkout_view(request):
             'user_profile': user_profile,
             'gift_data': gift_data,
             'checkout_nonce': nonce,
+            'today_iso': timezone.localdate().isoformat(),
             **get_cart_timing_context(request),
         }
 

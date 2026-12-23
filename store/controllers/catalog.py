@@ -737,11 +737,66 @@ def product_detail_view(request, slug):
         timeout=180,
     ) or []
 
+    raw_specs = product.specifications if isinstance(product.specifications, dict) else {}
+    spec_label_map = {
+        'gender': 'الجنس',
+        'concentration': 'التركيز',
+        'size': 'الحجم',
+        'volume': 'الحجم',
+        'volume_ml': 'الحجم',
+        'grade': 'الدرجة',
+        'family': 'العائلة العطرية',
+        'scent_family': 'العائلة العطرية',
+        'longevity': 'الثبات',
+        'sillage': 'الفوحان',
+        'top_notes': 'افتتاحية العطر',
+        'heart_notes': 'قلب العطر',
+        'middle_notes': 'قلب العطر',
+        'base_notes': 'قاعدة العطر',
+        'strap': 'السوار',
+        'band': 'السوار',
+        'movement': 'الحركة',
+        'dial_size': 'مقاس الميناء',
+        'case_size': 'مقاس الميناء',
+        'water_resistance': 'مقاومة الماء',
+        'skin_type': 'نوع البشرة',
+        'origin': 'بلد المنشأ',
+        'country': 'بلد المنشأ',
+    }
+    gender_value_map = {
+        'men': 'رجالي',
+        'man': 'رجالي',
+        'male': 'رجالي',
+        'women': 'نسائي',
+        'woman': 'نسائي',
+        'female': 'نسائي',
+        'unisex': 'للجنسين',
+    }
+    display_specifications = []
+    for raw_k, raw_v in raw_specs.items():
+        if raw_v in (None, '', [], {}):
+            continue
+        key_str = str(raw_k).strip()
+        key_lower = key_str.lower()
+        label = spec_label_map.get(key_lower, key_str)
+        if isinstance(raw_v, (list, tuple)):
+            val_str = '، '.join(str(x).strip() for x in raw_v if str(x).strip())
+        else:
+            val_str = str(raw_v).strip()
+        if not val_str:
+            continue
+        if key_lower == 'gender':
+            val_str = gender_value_map.get(val_str.lower(), val_str)
+        elif key_lower == 'volume_ml' and 'مل' not in val_str and val_str.replace('.', '', 1).isdigit():
+            val_str = f'{val_str} مل'
+        display_specifications.append({'label': label, 'value': val_str})
+
     context = {
         'product': product,
         'images': images,
         'related_products': related_products,
-        'specifications': product.specifications or {},
+        'specifications': raw_specs,
+        'display_specifications': display_specifications,
     }
     return render(request, 'store/product_detail.html', context)
 

@@ -62,7 +62,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-6 sm:pb-8">
+<div id="gift-builder-page-wrap" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 pb-24 sm:pb-24 transition-all">
 
     <!-- Top Breadcrumb & Headline -->
     <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -190,7 +190,7 @@
         method="POST" 
         action="{% url 'store:gift_builder' %}" 
         hx-post="{% url 'store:gift_calculate' %}"
-        hx-trigger="change"
+        hx-trigger="bvGiftCalc"
         hx-target="#gift-summary-card"
         hx-swap="outerHTML"
         onsubmit="return validateGiftBuilderForm()"
@@ -465,16 +465,16 @@
                 </div>
 
                 <!-- Step 1 Bottom Action -->
-                <div class="pt-4 border-t border-pink-100 flex items-center justify-between">
+                <div class="pt-4 border-t border-pink-100 flex items-center justify-between gap-3">
                     <p class="text-xs text-slate-500 hidden sm:block">
                         يمكنك تعديل محتويات الصندوق في أي وقت.
                     </p>
                     <button 
                         type="button" 
                         onclick="proceedToStep(2)" 
-                        class="w-full sm:w-auto px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
+                        class="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
                     >
-                        <span>متابعة لاختيار الملحقات (خطوة 2)</span>
+                        <span>الخطوة التالية: الملحقات</span>
                         <i data-lucide="arrow-left" class="w-4 h-4"></i>
                     </button>
                 </div>
@@ -624,26 +624,24 @@
                 </div>
 
                 <!-- Step 2 Bottom Actions -->
-                <div class="pt-4 border-t border-pink-100 flex items-center justify-between gap-3">
+                <div class="pt-4 border-t border-pink-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
                     <button 
                         type="button" 
                         onclick="goToStep(1)" 
-                        class="px-5 py-2.5 rounded-2xl bg-white hover:bg-pink-50 text-slate-700 border border-pink-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                        class="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-2xl bg-white hover:bg-pink-50 text-slate-700 border border-pink-200 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                         <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         <span>العودة للعطور</span>
                     </button>
 
-                    <div class="flex items-center gap-2">
-                        <button 
-                            type="button" 
-                            onclick="goToStep(3)" 
-                            class="px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
-                        >
-                            <span>متابعة لكرت الإهداء والتغليف (خطوة 3)</span>
-                            <i data-lucide="arrow-left" class="w-4 h-4"></i>
-                        </button>
-                    </div>
+                    <button 
+                        type="button" 
+                        onclick="goToStep(3)" 
+                        class="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
+                    >
+                        <span>الخطوة التالية: التغليف والكرت</span>
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    </button>
                 </div>
 
             </div>
@@ -772,7 +770,7 @@
                     <div class="lg:col-span-7 order-1 lg:order-2 space-y-3.5">
                         
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
+                            <div class="min-w-0">
                                 <label class="block text-xs font-bold text-slate-700 mb-1">اسم المُهدي (من):</label>
                                 <input 
                                     type="text" 
@@ -780,10 +778,10 @@
                                     name="gift_card_sender" 
                                     placeholder="مثلاً: محمد أحمد"
                                     oninput="updateLiveCardPreview()"
-                                    class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 shadow-2xs"
+                                    class="w-full min-w-0 max-w-full box-border h-11 bg-white border border-pink-200 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 shadow-2xs"
                                 >
                             </div>
-                            <div>
+                            <div class="min-w-0">
                                 <label class="block text-xs font-bold text-slate-700 mb-1">اسم المهدى إليه (المستلم):</label>
                                 <input 
                                     type="text" 
@@ -791,7 +789,7 @@
                                     name="recipient_name" 
                                     placeholder="مثلاً: فلان بن فلان"
                                     oninput="updateLiveCardPreview()"
-                                    class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 shadow-2xs"
+                                    class="w-full min-w-0 max-w-full box-border h-11 bg-white border border-pink-200 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 shadow-2xs"
                                 >
                             </div>
                         </div>
@@ -804,26 +802,28 @@
                                 rows="3" 
                                 placeholder="اكتب هنا كلمات الإهداء والتهنئة بصدق..."
                                 oninput="updateLiveCardPreview()"
-                                class="w-full bg-white border border-pink-200 rounded-xl p-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 shadow-2xs resize-none"
+                                class="w-full min-w-0 max-w-full box-border bg-white border border-pink-200 rounded-xl p-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 shadow-2xs resize-none"
                             ></textarea>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                            <div>
+                            <div class="min-w-0">
                                 <label class="block text-xs font-bold text-slate-700 mb-1">هاتف المستلم في اليمن (اختياري الآن):</label>
                                 <input 
                                     type="tel" 
                                     name="recipient_phone" 
                                     placeholder="770000000"
-                                    class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 shadow-2xs font-num"
+                                    dir="ltr"
+                                    class="w-full min-w-0 max-w-full box-border h-11 bg-white border border-pink-200 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 shadow-2xs font-num text-right"
                                 >
                             </div>
-                            <div>
+                            <div class="min-w-0">
                                 <label class="block text-xs font-bold text-slate-700 mb-1">تاريخ التوصيل المفضل:</label>
                                 <input 
                                     type="date" 
                                     name="preferred_delivery_date" 
-                                    class="w-full h-10 bg-white border border-pink-200 rounded-xl px-3 text-xs text-slate-900 focus:outline-none focus:border-brand-500 shadow-2xs"
+                                    min="{{ today_iso }}"
+                                    class="w-full min-w-0 max-w-full box-border h-11 bg-white border border-pink-200 rounded-xl px-3 text-xs font-medium text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 shadow-2xs font-num appearance-none"
                                 >
                             </div>
                         </div>
@@ -839,11 +839,11 @@
                 </div>
 
                 <!-- Step 3 Bottom Actions -->
-                <div class="pt-4 border-t border-pink-100 flex items-center justify-between gap-3">
+                <div class="pt-4 border-t border-pink-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
                     <button 
                         type="button" 
                         onclick="goToStep(2)" 
-                        class="px-5 py-2.5 rounded-2xl bg-white hover:bg-pink-50 text-slate-700 border border-pink-200 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                        class="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-2xl bg-white hover:bg-pink-50 text-slate-700 border border-pink-200 text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                         <i data-lucide="arrow-right" class="w-4 h-4"></i>
                         <span>العودة للملحقات</span>
@@ -852,9 +852,9 @@
                     <button 
                         type="button" 
                         onclick="proceedToStep(4)" 
-                        class="px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
+                        class="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer active:scale-98"
                     >
-                        <span>متابعة للمعاينة والتأكيد (خطوة 4)</span>
+                        <span>معاينة وتأكيد الهدية</span>
                         <i data-lucide="arrow-left" class="w-4 h-4"></i>
                     </button>
                 </div>
@@ -969,7 +969,7 @@
             <div class="min-w-0 leading-tight">
                 <span class="text-[11px] text-pink-300 font-bold block">صندوق هديتي</span>
                 <span class="text-xs font-bold text-white block truncate" id="tray-summary-text">
-                    حدد عطر للإضافة
+                    اختر عطراً أو ملحقاً للصندوق
                 </span>
             </div>
         </div>
@@ -984,15 +984,24 @@
             </div>
         </div>
 
-        <!-- Right / Action Button -->
+        <!-- Right / Action Buttons -->
         <div class="shrink-0 flex items-center gap-2">
+            <button
+                type="button"
+                id="tray-prev-btn"
+                onclick="onTrayPrevClicked()"
+                class="hidden min-h-[42px] px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold items-center gap-1 transition cursor-pointer"
+            >
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                <span>السابق</span>
+            </button>
             <button 
                 type="button" 
                 id="tray-next-btn"
                 onclick="onTrayNextClicked()" 
-                class="px-4 py-2.5 sm:px-6 sm:py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer shadow-md active:scale-95"
+                class="min-h-[42px] px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition cursor-pointer shadow-md active:scale-95"
             >
-                <span id="tray-btn-label">التالي</span>
+                <span id="tray-btn-label">الخطوة التالية: الملحقات</span>
                 <i data-lucide="chevron-left" class="w-4 h-4"></i>
             </button>
         </div>
@@ -1096,17 +1105,15 @@
         return pCount + aCount;
     }
 
-    function goToStep(step) {
-        if (step === 3 || step === 4) {
-            if (getSelectedTotalCount() === 0) {
-                alert('يرجى اختيار عطر أو ملحق واحد على الأقل أولاً لإضافته إلى صندوق الإهداء.');
-                goToStep(1);
-                return;
-            }
+    function notifyGiftValidation(msg) {
+        if (typeof showToast === 'function') {
+            showToast(msg, 'error');
+        } else {
+            alert(msg);
         }
+    }
 
-        currentStep = step;
-
+    function syncStepNavigationUI(step) {
         // 1. Hide all step panes, show active
         document.querySelectorAll('.wizard-step-pane').forEach((pane, idx) => {
             if (idx + 1 === step) {
@@ -1150,13 +1157,25 @@
             }
         }
 
-        // 4. Update Tray Button Label & Hide Floating Tray on Step 4 (eliminates bottom void)
+        // 4. Sync Floating Tray Buttons, Visibility, and Wrapper Bottom Padding
+        const trayPrevBtn = document.getElementById('tray-prev-btn');
         const trayBtnLabel = document.getElementById('tray-btn-label');
         const floatingTray = document.getElementById('floating-gift-tray');
+        const pageWrap = document.getElementById('gift-builder-page-wrap');
+
+        if (trayPrevBtn) {
+            if (step > 1 && step < 4) {
+                trayPrevBtn.classList.remove('hidden');
+                trayPrevBtn.classList.add('flex');
+            } else {
+                trayPrevBtn.classList.add('hidden');
+                trayPrevBtn.classList.remove('flex');
+            }
+        }
         if (trayBtnLabel) {
-            if (step === 1) trayBtnLabel.innerText = 'الملحقات (2)';
-            else if (step === 2) trayBtnLabel.innerText = 'التغليف (3)';
-            else if (step === 3) trayBtnLabel.innerText = 'المعاينة (4)';
+            if (step === 1) trayBtnLabel.innerText = 'الخطوة التالية: الملحقات';
+            else if (step === 2) trayBtnLabel.innerText = 'الخطوة التالية: الكرت';
+            else if (step === 3) trayBtnLabel.innerText = 'معاينة الهدية';
             else if (step === 4) trayBtnLabel.innerText = 'تأكيد ودفع';
         }
         if (floatingTray) {
@@ -1166,6 +1185,30 @@
                 floatingTray.classList.remove('translate-y-full', 'opacity-0', 'pointer-events-none');
             }
         }
+        if (pageWrap) {
+            if (step === 4) {
+                pageWrap.classList.remove('pb-24', 'sm:pb-24');
+                pageWrap.classList.add('pb-6', 'sm:pb-8');
+            } else {
+                pageWrap.classList.remove('pb-6', 'sm:pb-8');
+                pageWrap.classList.add('pb-24', 'sm:pb-24');
+            }
+        }
+    }
+
+    function goToStep(step) {
+        if (step === 3 || step === 4) {
+            if (getSelectedTotalCount() === 0) {
+                notifyGiftValidation('يرجى اختيار عطر أو ملحق واحد على الأقل أولاً لإضافته إلى صندوق الإهداء.');
+                currentStep = 1;
+                syncStepNavigationUI(1);
+                window.scrollTo({ top: 120, behavior: 'smooth' });
+                return;
+            }
+        }
+
+        currentStep = step;
+        syncStepNavigationUI(step);
 
         if (step === 4) {
             renderStep4Review();
@@ -1177,6 +1220,12 @@
 
     function proceedToStep(step) {
         goToStep(step);
+    }
+
+    function onTrayPrevClicked() {
+        if (currentStep > 1) {
+            goToStep(currentStep - 1);
+        }
     }
 
     function onTrayNextClicked() {
@@ -1345,7 +1394,7 @@
     function triggerLiveCalculation() {
         const form = document.getElementById('gift-builder-form');
         if (form && window.htmx) {
-            htmx.trigger(form, 'change');
+            htmx.trigger(form, 'bvGiftCalc');
         }
     }
 
@@ -1479,7 +1528,7 @@
         const traySummaryText = document.getElementById('tray-summary-text');
         if (traySummaryText) {
             if (totalItemsCount === 0) {
-                traySummaryText.innerText = 'حدد عطر للإضافة للصندوق';
+                traySummaryText.innerText = 'اختر عطراً أو ملحقاً للصندوق';
             } else {
                 traySummaryText.innerText = `${perfumeCount} عطور + ${accessoryCount} ملحقات`;
             }
@@ -1829,7 +1878,7 @@
     // Form Submission Validation
     function validateGiftBuilderForm() {
         if (getSelectedTotalCount() === 0) {
-            alert('يرجى اختيار عطر أو ملحق واحد على الأقل لتجهيز باقة الإهداء بالنقر على بطاقة المنتج.');
+            notifyGiftValidation('يرجى اختيار عطر أو ملحق واحد على الأقل لتجهيز باقة الإهداء بالنقر على بطاقة المنتج.');
             goToStep(1);
             return false;
         }
@@ -1863,7 +1912,11 @@
         updateLiveCardPreview();
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('accessory_id') && document.querySelectorAll('.perfume-checkbox:checked').length === 0) {
-            goToStep(2);
+            currentStep = 2;
+            syncStepNavigationUI(2);
+        } else {
+            currentStep = 1;
+            syncStepNavigationUI(1);
         }
     }
 

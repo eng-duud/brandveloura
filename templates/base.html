@@ -114,6 +114,23 @@
                 font-size: 16px !important;
             }
         }
+        /* Cross-browser RTL-safe date input normalization */
+        input[type="date"] {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            box-sizing: border-box;
+            -webkit-appearance: none;
+            appearance: none;
+            background-color: #ffffff;
+            text-align: right;
+            line-height: 1.4;
+        }
+        input[type="date"]::-webkit-date-and-time-value {
+            text-align: right;
+            min-height: 1.4em;
+        }
         /* Custom scrollbar */
         ::-webkit-scrollbar {
             width: 6px;

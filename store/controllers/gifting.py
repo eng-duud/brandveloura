@@ -420,6 +420,7 @@ def gift_builder_view(request):
         'wrapping_fee': wrapping_fee,
         'yer_per_sar': yer_per_sar,
         'initial_grade': initial_grade,
+        'today_iso': timezone.localdate().isoformat(),
     }
     return render(request, 'store/gift_builder.html', context)
 

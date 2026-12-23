@@ -335,3 +335,61 @@ class UxSeoGiftingUpgradesTest(TestCase):
         # Service Worker default badge uses 96px icon
         sw_js = self.client.get(reverse('store:service_worker')).content.decode('utf-8')
         self.assertIn("badge: '/static/icons/icon-96.png'", sw_js)
+
+    # Regression checks: Gift builder navigation/tray spacing, date inputs, translated product specs
+    def test_gift_builder_navigation_date_inputs_and_product_specs(self):
+        from django.utils import timezone
+
+        today_iso = timezone.localdate().isoformat()
+
+        # 1. Gift builder tray Back button, custom HTMX trigger, and date input bounds/wrapping
+        gift_html = self.client.get(reverse('store:gift_builder')).content.decode('utf-8')
+        self.assertIn('id="tray-prev-btn"', gift_html)
+        self.assertIn('hx-trigger="bvGiftCalc"', gift_html)
+        self.assertIn('syncStepNavigationUI', gift_html)
+        self.assertIn(f'min="{today_iso}"', gift_html)
+        self.assertIn('min-w-0', gift_html)
+        self.assertNotIn('pb-28 sm:pb-32', gift_html)
+
+        # 2. Base template date input CSS normalization
+        home_html = self.client.get(reverse('store:home')).content.decode('utf-8')
+        self.assertIn('input[type="date"]', home_html)
+        self.assertIn('appearance: none;', home_html)
+        self.assertIn('min-width: 0;', home_html)
+
+        # 3. Checkout gift date input bounds & styling
+        self.client.post(reverse('store:cart_add'), {'product_id': self.perfume2.id, 'quantity': 1})
+        checkout_html = self.client.get(reverse('store:checkout')).content.decode('utf-8')
+        self.assertIn('id="gift_preferred_delivery_date"', checkout_html)
+        self.assertIn(f'min="{today_iso}"', checkout_html)
+        self.assertIn('appearance-none', checkout_html)
+
+        # 4. Product detail translates English spec keys/values and joins lists cleanly
+        spec_prod = Product.objects.create(
+            category=self.cat_perfumes,
+            brand=self.brand_dior,
+            brand_name='Dior',
+            name_ar='عطر مواصفات مترجمة',
+            slug='translated-specs-perfume',
+            price_yer=Decimal('22000.00'),
+            stock_quantity=5,
+            specifications={
+                'gender': 'men',
+                'volume_ml': '100',
+                'top_notes': ['برغموت', 'فلفل'],
+                'الحجم': '100 مل فاخر',
+            },
+            is_active=True,
+        )
+        detail_res = self.client.get(reverse('store:product_detail', kwargs={'slug': spec_prod.slug}))
+        self.assertEqual(detail_res.status_code, 200)
+        detail_html = detail_res.content.decode('utf-8')
+        self.assertIn('الجنس', detail_html)
+        self.assertIn('رجالي', detail_html)
+        self.assertIn('برغموت، فلفل', detail_html)
+        self.assertNotIn("['برغموت'", detail_html)
+        self.assertIn('100 مل فاخر', detail_html)
+        self.assertIn('بيانات ومواصفات المنتج', detail_html)
+        self.assertIn('وصف المنتج', detail_html)
+        self.assertNotIn('الوصف والمواصفات', detail_html)
+        self.assertNotIn('المكونات العطرية', detail_html)
